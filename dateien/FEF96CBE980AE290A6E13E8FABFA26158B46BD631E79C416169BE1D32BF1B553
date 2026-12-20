@@ -1,0 +1,107 @@
+"use strict";
+// Level-Editor der Werkstatt. Gehört zu werkstatt.html (dort stehen mod, O, el, melde, geaendert, zu, nachFeld, speichern).
+// Ein Level ist nur ein Daten-Objekt. Die Felder stehen in index.html über KAMP.
+const LV=(()=>{
+const FW=1280,FH=720;let wahl=null,runde=0,ding=null,reihe='z',malt=null,alteRunden=0;
+document.head.append(el('style',{textContent:`#lvFeld{position:relative;width:100%;aspect-ratio:16/9;background:#39434a center/100% 100%;border-radius:8px;overflow:hidden;touch-action:none;user-select:none;margin:8px 0}
+#lvFeld.drueber{outline:3px dashed #ffb43a}#lvFeld.malt{cursor:crosshair;outline:3px solid #ffb43a}.lvD{position:absolute;transform:translate(-50%,-50%);padding:0;border:0;background:none;cursor:grab;line-height:0}.lvD:hover{background:none}
+.lvD img{width:100%;height:100%;object-fit:contain;pointer-events:none}.lvD.blass{opacity:.28}.lvD[aria-pressed=true]{outline:3px solid #ffb43a;border-radius:8px}.lvD i{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);font:700 12px/1.4 sans-serif;background:#101416;border-radius:6px;padding:0 6px;white-space:nowrap}
+.lvWand{width:100%;height:100%;background:linear-gradient(90deg,#5a8a3a,#2d5a1a);border:2px solid #1a3310;border-radius:4px;display:block}#lvFeld svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#lvPal{display:flex;gap:6px;overflow-x:auto;padding:6px 0 10px}#lvPal button{flex:0 0 84px;padding:5px;font-weight:400;font-size:12px;line-height:1.2;background:#242b2f;touch-action:none;cursor:grab}#lvPal img,#lvPal .lvWand{width:52px;height:52px;object-fit:contain;margin:0 auto;display:block;pointer-events:none}#lvPal .lvWand{width:14px}
+#lvZeit{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px}#lvZeit button{flex:0 0 auto;min-width:74px;min-height:74px;padding:5px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:13px}#lvZeit button[aria-pressed=true]{border-color:#ffb43a;background:#3a3222}#lvZeit div{display:flex;flex-wrap:wrap;justify-content:center;max-width:96px}#lvZeit img{width:24px;height:24px;object-fit:contain}
+#lvGeist{position:fixed;z-index:99;pointer-events:none;transform:translate(-50%,-50%);width:80px;height:80px}#lvGeist img{width:100%;height:100%;object-fit:contain}.lvHaken{display:flex;flex-wrap:wrap;gap:4px 14px}.lvBox{background:#242b2f;border-radius:10px;padding:12px 16px;margin:12px 0}.lvListe{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.lvListe button[aria-pressed=true]{border-color:#ffb43a;background:#3a3222}`}));
+const nb=document.querySelector('nav [data-seite=code]');const b0=el('button',{textContent:'Level'});b0.dataset.seite='level';b0.setAttribute('aria-pressed','false');nb.before(b0);
+const S0=el('section',{id:'s-level',hidden:true});document.querySelector('main').append(S0);
+S0.append(el('p',{textContent:'Bau eigene Level für die Kampagne. Zieh Zombies und Erfindungen aufs Feld. In der Zeitleiste stellst du ein, in welcher Runde sie kommen. Eine Runde ist: beide waren einmal dran. In Echtzeit dauert sie ein bis zwei Sekunden.'}),el('div',{className:'lvListe',id:'lvListe'}),el('div',{id:'lvInhalt'}));
+b0.addEventListener('seite',()=>zeige());
+
+const L=()=>mod.levels.find(q=>q.id===wahl);
+const namen=k=>k==='wand'?'Zombie-Wand':k[0]==='z'?(mod.werte[k]?.name||O.ZT[k.slice(1)]?.name||mod.zombies.find(z=>'z'+z.id===k)?.name||'Zombie'):(mod.werte[k]?.name||O.INV[k.slice(2)]?.name||mod.rezepte.find(r=>'i-eigen'+r.id===k)?.name||'Erfindung');
+const bilder=new Map();function bild(k){if(mod.bilder[k])return mod.bilder[k];if(!bilder.has(k)){let q=k;const z=mod.zombies.find(z=>'z'+z.id===k),r=mod.rezepte.find(r=>'i-eigen'+r.id===k);if(z)q='z'+(z.aussehen||1);if(r)q='i-'+r.wie;try{bilder.set(k,O.bild(q))}catch(e){bilder.set(k,O.bild('z1'))}}return bilder.get(k)}
+const bildVon2=k=>k==='wand'?el('span',{className:'lvWand'}):el('img',{src:bild(k),alt:'',draggable:false});
+const zListe=()=>[...Object.keys(O.ZT).map(Number).filter(t=>!mod.weg.includes(t)),...mod.zombies.map(z=>z.id)],iListe=()=>[...Object.keys(O.INV).filter(i=>!mod.weg.includes('i-'+i)),...mod.rezepte.map(r=>'eigen'+r.id)];
+const neu=()=>{let id;do id=1+Math.floor(Math.random()*999999);while(mod.levels.some(q=>q.id===id));return{id,name:'Neues Level',text:'',schwer:3,seite:'bauer',art:'zug',tempo:'normal',ziel:{art:'alle',n:10},turm:30,bot:'plan',staerke:0,zombies:[1,2,3],erfindungen:null,start:[],plan:[]}};
+const kopie=q=>{const o=JSON.parse(JSON.stringify(q));delete o.tutorial;return{...neu(),...o,id:neu().id,name:(o.name+' (Kopie)').slice(0,30),ziel:{n:10,...o.ziel}}};
+const merk=()=>{geaendert();zeige()};
+const WORT={1:'fröhliche Landschaft',4:'Abend',7:'düster',8:'Vulkan',10:'Höllenwelt',11:'👹 Dämon (muss man nicht schaffen können)'},STUFEN=Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,(i+1)+(WORT[i+1]?' – '+WORT[i+1]:'')]));
+function setz(k,v){const q=L();q[k]=v;if(k==='seite')q.ziel=v==='zombies'?{art:'turm',n:40}:{art:'alle',n:10};merk()}
+
+function liste(){const K=el('select',{onchange(){const q=O.LEVELS.find(x=>x.id===this.value);if(!q)return;const n=kopie(q);mod.levels.push(n);wahl=n.id;runde=0;ding=null;merk();melde('Das ist deine eigene Kopie. Das Original bleibt, wie es ist.','ok')}},el('option',{value:'',textContent:'Basis-Level als Vorlage nehmen'}),...O.LEVELS.map(q=>el('option',{value:q.id,textContent:q.name})));
+ K.setAttribute('aria-label','Vorlage');
+ $('lvListe').replaceChildren(el('button',{className:'haupt',textContent:'Neues Level',onclick(){if(!bereit)return;const n=neu();mod.levels.push(n);wahl=n.id;runde=0;ding=null;merk()}}),K,...mod.levels.map((q,i)=>{const b=el('button',{textContent:(gesperrt.has('l'+q.id)?'🔒 ':'')+(O.LEVELS.length+i+1)+'. '+q.name,onclick(){wahl=q.id;runde=0;ding=null;malt=null;zeige()}});b.setAttribute('aria-pressed',wahl===q.id);return b}))}
+
+// ---------- Formular ----------
+const f=(t,e)=>el('label',{className:'f'},t,e);
+const auswahl=(k,o,tu)=>el('select',{onchange(){tu?tu(this.value):setz(k,this.value)}},...Object.entries(o).map(([v,t])=>el('option',{value:v,textContent:t,selected:String(tu?k:L()[k])===v})));
+const zahlF=(v,a,b,tu)=>el('input',{type:'number',min:a,max:b,value:v,onchange(){const n=Math.max(a,Math.min(b,Math.round(+this.value)||0));this.value=n;tu(n)}});
+function haken(titel,alleK,an,name,tu){const d=el('details',{className:'lvBox'},el('summary',{textContent:titel+' ('+an.length+')'}),el('div',{className:'lvHaken'},...alleK.map(k=>el('label',{},el('input',{type:'checkbox',checked:an.includes(k),onchange(){const n=this.checked?[...an,k]:an.filter(q=>q!==k);offenD.add(titel);tu(n)}}),' '+name(k)))));d.open=offenD.has(titel);d.ontoggle=()=>d.open?offenD.add(titel):offenD.delete(titel);return d}
+const offenD=new Set();
+function formular(q){const bau=q.seite==='bauer',Z=q.ziel;
+ const ziele=bau?{alle:'Alle Zombies besiegen',runden:'So viele Runden durchhalten',anzahl:'So viele Zombies besiegen',boss:'Den Boss besiegen'}:{turm:'Den Turm kaputt machen'};
+ const box=el('div',{className:'lvBox'},el('div',{className:'zeile'},f('Name',el('input',{value:q.name,maxLength:30,onchange(){setz('name',this.value.trim()||'Level')}})),f('Wie schwer ist das Level? (macht den Hintergrund)',auswahl(q.schwer||1,STUFEN,v=>setz('schwer',+v))),f('Text am Anfang',el('input',{value:q.text,maxLength:200,size:44,onchange(){setz('text',this.value.trim())}}))),
+  el('div',{className:'zeile'},f('Der Spieler ist',auswahl('seite',{bauer:'🖍️ Player 1 (Bauer)',zombies:'🧟 Zombie-Werfer'},0)),f('Spielart',auswahl('art',{zug:'Zug um Zug',echt:'Echtzeit'})),...(q.art==='echt'?[f('Tempo',auswahl('tempo',{langsam:'langsam',normal:'normal',schnell:'schnell'}))]:[]),f('Leben vom Turm',zahlF(q.turm,0,500,n=>setz('turm',n)))),
+  el('div',{className:'zeile'},f('Ziel',auswahl(bau?(Z.art==='turm'?'alle':Z.art):'turm',ziele,v=>setz('ziel',{...Z,art:v}))),...(!bau||Z.art==='runden'||Z.art==='anzahl'?[f(!bau?'Runden Zeit (0 = ohne Ende)':'Wie viele?',zahlF(Z.n||0,bau?1:0,500,n=>setz('ziel',{...Z,n})))]:[]),
+   f('Der Bot',auswahl('bot',{plan:'macht nur, was in der Zeitleiste steht',frei:'macht die Zeitleiste und denkt auch selbst'})),...(q.bot==='frei'||q.art==='echt'?[f('Wie stark ist der Bot?',auswahl('staerke',{0:'sehr leicht',1:'leicht',2:'mittel',3:'schwer',4:'sehr schwer',5:'wie im Bosskampf'},0))]:[])));
+ box.querySelectorAll('select').forEach(s=>{});return box}
+
+// ---------- Feld ----------
+const dinge=()=>runde?L().plan.filter(p=>p.r===runde):L().start;
+const alleD=()=>[...L().start.map(d=>({d,r:0})),...L().plan.map(d=>({d,r:d.r}))];
+const groesse=k=>k==='wand'?[18,90]:k==='z12'?[230,230]:k==='z18'?[150,150]:k[0]==='z'?[112,112]:k==='i-mauer'?[60,125]:[96,96];
+// Zombies und schwere Sachen stehen am Boden, so wie im Spiel.
+function steh(k,x,y){const B=O.boden(x),i=k[0]==='i'&&(O.INV[k.slice(2)]||O.INV[mod.rezepte.find(r=>'i-eigen'+r.id===k)?.wie]);
+ if(k==='z12')return 200;if(k[0]==='z')return B-48;if(k==='wand')return B-40;if(k==='i-mauer')return y>B-110?B-60:y;if(i&&i.ground)return B-40;return Math.min(y,B-30)}
+const klemm=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ort=e=>{const r=$('lvFeld').getBoundingClientRect();return{x:Math.round((e.clientX-r.left)*FW/r.width),y:Math.round((e.clientY-r.top)*FH/r.height),drin:e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}};
+function dazu(k,x,y,s){const q=L();if(q.start.length>=60&&!runde||q.plan.length>=300){melde('Mehr Sachen gehen in dieses Level nicht hinein.','fehler');return}const d={k,x:klemm(x,30,1090),y:klemm(y,60,660)};if(s)d.s=s;if(runde){d.r=runde;q.plan.push(d);q.plan.sort((a,b)=>a.r-b.r)}else q.start.push(d);ding=d;merk()}
+function weg(d){const q=L();q.start=q.start.filter(o=>o!==d);q.plan=q.plan.filter(o=>o!==d);ding=null;merk()}
+function schieb(d,dx,dy){d.x=klemm(d.x+dx,30,1090);d.y=klemm(d.y+dy,60,660);if(d.s)d.s=d.s.map(s=>s.map((v,i)=>klemm(v+(i%2?dy:dx),0,FW)))}
+function stell(b,d){const[w,h]=groesse(d.k),y=steh(d.k,d.x,d.y);b.style.left=d.x/FW*100+'%';b.style.top=y/FH*100+'%';b.style.width=w/FW*100+'%';b.style.height=h/FH*100+'%'}
+function ziehen(e,d,b){if(malt||e.button)return;e.preventDefault();ding=d;b.focus({preventScroll:true});let p=ort(e),bewegt=false;const x0=d.x,y0=d.y,s0=d.s&&JSON.parse(JSON.stringify(d.s)),a=p;
+ const mv=ev=>{p=ort(ev);if(!bewegt&&Math.hypot(p.x-a.x,p.y-a.y)<5)return;bewegt=true;d.x=x0;d.y=y0;if(s0)d.s=JSON.parse(JSON.stringify(s0));schieb(d,p.x-a.x,p.y-a.y);stell(b,d);b.style.opacity=p.drin?'':'.3'};
+ const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(bewegt&&!p.drin){weg(d);melde('Weggeworfen.');return}if(bewegt)merk();else zeige()};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)}
+function ausPalette(e,k){if(e.button)return;e.preventDefault();const g=el('div',{id:'lvGeist'},bildVon2(k));document.body.append(g);let p=ort(e),bewegt=false;const x=e.clientX,y=e.clientY;
+ const mv=ev=>{p=ort(ev);if(Math.hypot(ev.clientX-x,ev.clientY-y)>6)bewegt=true;g.style.left=ev.clientX+'px';g.style.top=ev.clientY+'px';$('lvFeld').classList.toggle('drueber',p.drin)};mv(e);
+ const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);g.remove();$('lvFeld').classList.remove('drueber');if(ev.type!=='pointercancel'&&p.drin)dazu(k,p.x,p.y);else if(!bewegt)melde('Halt die Maustaste gedrückt und zieh es aufs Feld.')};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)}
+feld.bild={};
+const pfad=s=>{let t='';for(let i=0;i<s.length;i+=2)t+=(i?'L':'M')+s[i]+' '+s[i+1];return t};
+function feld(q){const F=el('div',{id:'lvFeld'});F.style.backgroundImage='url('+(feld.bild[q.schwer||1]??=O.feld(q.schwer||1))+')';if(malt)F.classList.add('malt');
+ for(const{d,r}of alleD()){if(r>runde)continue;const hier=r===runde,b=el('button',{className:'lvD'+(hier?'':' blass'),type:'button',title:namen(d.k)},bildVon2(d.k));b.setAttribute('aria-label',namen(d.k)+(r?', Runde '+r:', von Anfang an'));b.setAttribute('aria-pressed',ding===d);
+  if(!hier&&r)b.append(el('i',{textContent:'Runde '+r}));stell(b,d);b.onpointerdown=e=>{if(r!==runde&&!malt){runde=r}ziehen(e,d,b)};
+  b.onkeydown=e=>{const s=e.shiftKey?40:10,m={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,-s],ArrowDown:[0,s]}[e.key];if(m){e.preventDefault();schieb(d,...m);stell(b,d);geaendert()}else if(e.key==='Delete'){e.preventDefault();weg(d)}else if(e.key==='Enter'){ding=d;runde=r;zeige()}};F.append(b)}
+ const st=malt||(ding&&ding.s)||[];if(st.length||malt){const v=document.createElementNS('http://www.w3.org/2000/svg','svg');v.setAttribute('viewBox','0 0 1280 720');for(const s of st){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',pfad(s));p.setAttribute('fill','none');p.setAttribute('stroke','#ffd23f');p.setAttribute('stroke-width','6');p.setAttribute('stroke-linecap','round');v.append(p)}F.append(v);
+  if(malt)F.onpointerdown=e=>{e.preventDefault();if(malt.length>=3){melde('Mehr als 3 Formen gehen nicht. Drück auf „Fertig gezeichnet“.','fehler');return}const p=ort(e),s=[p.x,p.y],w=document.createElementNS('http://www.w3.org/2000/svg','path');w.setAttribute('fill','none');w.setAttribute('stroke','#fff');w.setAttribute('stroke-width','6');v.append(w);
+   const mv=ev=>{const n=ort(ev),l=s.length;if(Math.hypot(n.x-s[l-2],n.y-s[l-1])>5&&l<790){s.push(klemm(n.x,0,FW),klemm(n.y,0,FH));w.setAttribute('d',pfad(s))}};
+   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);const r=O.erkenne([s]);if(!r.formen)melde('Das habe ich nicht erkannt. Zeichne Linie, Kreis, Dreieck, Rechteck oder Zickzack.','fehler');else{malt.push(s);const g=O.erkenne(malt);melde('Erkannt: '+g.formen.map(x=>O.FORM.name[x]).join(' + ')+(g.art?' = '+namen('i-'+g.art):'')+'. Zeichne weiter oder drück „Fertig gezeichnet“.','ok')}zeige()};
+   addEventListener('pointermove',mv);addEventListener('pointerup',up)}}
+ return F}
+function malenFertig(){const g=malt.length?O.erkenne(malt):null;if(!g){malt=null;zeige();return}if(!g.art){melde('Daraus wird keine Erfindung. Die Formen müssen sich berühren und zu einem Rezept passen.','fehler');return}
+ const s=malt,x=s.flatMap(p=>p.filter((_,i)=>!(i%2))),y=s.flatMap(p=>p.filter((_,i)=>i%2));malt=null;dazu('i-'+g.art,Math.round((Math.min(...x)+Math.max(...x))/2),Math.round((Math.min(...y)+Math.max(...y))/2),s);melde(namen('i-'+g.art)+' ist drin. Der Bot zeichnet sie genau so wie du.','ok')}
+function palette(){const ks=reihe==='z'?[...zListe().map(t=>'z'+t),'wand']:iListe().map(i=>'i-'+i);
+ return el('div',{id:'lvPal'},...ks.map(k=>{const b=el('button',{type:'button',title:'Aufs Feld ziehen'},bildVon2(k),namen(k));b.onpointerdown=e=>ausPalette(e,k);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();dazu(k,k[0]==='z'?200:700,480)}};return b}))}
+function zeitleiste(q){const max=Math.max(8,alteRunden,runde+1,...q.plan.map(p=>p.r+1));alteRunden=Math.min(500,max);
+ return el('div',{id:'lvZeit'},...Array.from({length:Math.min(500,max)+1},(_,r)=>{const l=r?q.plan.filter(p=>p.r===r):q.start,b=el('button',{type:'button',onclick(){runde=r;ding=null;malt=null;zeige()}},r?'Runde '+r:'Von Anfang an',el('div',{},...l.slice(0,6).map(d=>bildVon2(d.k)),l.length>6?'+'+(l.length-6):''));b.setAttribute('aria-pressed',r===runde);b.querySelectorAll('.lvWand').forEach(w=>w.style.cssText='width:7px;height:24px');return b}))}
+
+function zeige(){if(!bereit||S0.hidden)return;if(!O.LEVELS){$('lvInhalt').replaceChildren(el('p',{textContent:ZU_ALT}));return}
+ const lp=$('lvPal')?.scrollLeft||0,lz=$('lvZeit')?.scrollLeft||0;bilder.forEach((v,k)=>{if(k.includes('eigen')||+k.slice(1)>100)bilder.delete(k)});liste();const q=L(),I=$('lvInhalt');alteRunden=q&&zeige.id===q.id?alteRunden:0;zeige.id=q&&q.id;
+ if(!q){I.replaceChildren(el('p',{textContent:mod.levels.length?'Such dir oben ein Level aus.':'Noch kein eigenes Level. Fang oben mit „Neues Level“ an.'}));return}
+ const kopf=el('div',{},el('h2',{textContent:q.name}));if(zu('l'+q.id)){I.replaceChildren(kopf,zuText());return}nachFeld(kopf,'l'+q.id);
+ const bau=q.seite==='bauer',fe=O.levelFehler(q),i=mod.levels.indexOf(q),tausch=n=>{mod.levels.splice(i,1);mod.levels.splice(i+n,0,q);merk()};
+ const D=el('div',{className:'lvBox'});
+ if(ding)D.append(el('div',{className:'zeile'},el('b',{textContent:namen(ding.k)}),f('Kommt in Runde (0 = von Anfang an)',zahlF(runde,0,500,n=>{const d=ding;q.start=q.start.filter(o=>o!==d);q.plan=q.plan.filter(o=>o!==d);if(n){d.r=n;q.plan.push(d);q.plan.sort((a,b)=>a.r-b.r)}else{delete d.r;q.start.push(d)}runde=n;merk()})),el('button',{textContent:'Noch eins davon',onclick(){const d=ding;dazu(d.k,d.x+50,d.y,d.s&&d.s.map(s=>s.map((v,j)=>j%2?v:klemm(v+50,0,FW))))}}),el('button',{textContent:'Wegwerfen',onclick(){weg(ding)}})));
+ else D.append(el('p',{style:'margin:0',textContent:malt?'Zeichne jetzt auf dem Feld, was der Bot zeichnen soll. Formen, die sich berühren, werden eine Maschine.':'Zieh etwas aufs Feld. Klick darauf, um es zu ändern. Zum Wegwerfen zieh es aus dem Feld heraus.'}));
+ const tab=(k,t)=>{const b=el('button',{textContent:t,onclick(){reihe=k;malt=null;zeige()}});b.style.borderColor=reihe===k?'#ffb43a':'';return b};
+ I.replaceChildren(kopf,formular(q),el('div',{className:'zeile'},tab('z','🧟 Zombies'),tab('i','🖍️ Erfindungen'),malt?el('button',{className:'gut',textContent:'Fertig gezeichnet',onclick:malenFertig}):el('button',{textContent:'✏️ Selber zeichnen',onclick(){malt=[];ding=null;zeige()}}),...(malt?[el('button',{textContent:'Abbrechen',onclick(){malt=null;zeige()}})]:[])),
+  palette(),feld(q),D,el('h2',{textContent:'Zeitleiste: '+(runde?'Runde '+runde:'Von Anfang an')}),el('p',{textContent:bau?'Zombies schickt der Bot. Erfindungen bekommt der Spieler geschenkt.':'Erfindungen zeichnet der Bot. Zombies in der Zeitleiste bekommt der Spieler dazu.'}),zeitleiste(q),
+  haken(bau?'Diese Zombies nimmt der Bot, wenn er selbst denkt':'Diese Zombies darf der Spieler schicken',zListe().filter(t=>t!==12),q.zombies,t=>namen('z'+t),n=>{if(!n.length){melde('Ein Zombie muss übrig bleiben.','fehler');zeige();return}setz('zombies',n)}),
+  ...(bau?[el('label',{},el('input',{type:'checkbox',checked:!q.erfindungen,onchange(){setz('erfindungen',this.checked?null:['mauer','bombe','kanone'])}}),' Der Spieler darf alles bauen'),...(q.erfindungen?[haken('Das darf der Spieler bauen',iListe(),q.erfindungen,k=>namen('i-'+k),n=>setz('erfindungen',n))]:[])]:[]),
+  el('p',{id:'lvFehler',style:'color:#ffb43a;margin-top:14px',hidden:!fe,textContent:'⚠️ '+fe}),
+  el('div',{className:'zeile'},el('button',{className:'gut',textContent:'▶ Level testen',onclick:teste}),el('button',{textContent:'Kopie machen',onclick(){const n=kopie(q);mod.levels.splice(i+1,0,n);wahl=n.id;runde=0;ding=null;merk()}}),el('button',{textContent:'Früher in der Kampagne',disabled:i===0,onclick:()=>tausch(-1)}),el('button',{textContent:'Später',disabled:i===mod.levels.length-1,onclick:()=>tausch(1)}),
+   el('button',{textContent:'Level löschen',onclick(){if(!confirm(q.name+' wirklich löschen?'))return;mod.levels=mod.levels.filter(o=>o!==q);wahl=null;ding=null;merk()}})));
+ $('lvPal').scrollLeft=lp;$('lvZeit').scrollLeft=lz}
+async function teste(){const q=L(),fe=O.levelFehler(q);if(fe){melde(fe,'fehler');return}const w=window.open('about:blank','raidtest');if(!await speichern()){if(w)w.close();return}probe(q,w)}
+function probe(q,w){try{localStorage.setItem('raidTestLevel',JSON.stringify(q))}catch(e){melde('Der Browser kann das Level nicht übergeben.','fehler');return}if(w)w.location='/spiel/index.html?leveltest';else melde('Der Browser hat das Testfenster blockiert. Erlaub Pop-ups für diese Seite.','fehler')}
+return{zeige,probe,reset(){wahl=null;ding=null;malt=null;runde=0}}})();
+window.zeigeLevels=LV.zeige;
