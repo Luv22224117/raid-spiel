@@ -1,0 +1,80 @@
+RAID!  -  Anleitung
+===================
+
+DAS TUTORIAL
+Beim allerersten Start zeigt dir das Spiel, wie alles geht. Das musst du einmal schaffen,
+dann ist alles offen. Wer RAID! schon kennt, macht es nach dem Update auch einmal.
+
+DIE KAMPAGNE
+Klick im Menü auf "Kampagne". Es gibt 10 Level. Hast du eins geschafft, geht das nächste
+auf. Mal bist du Player 1, mal schickst du die Zombies, mal geht es in Echtzeit.
+Der Hintergrund zeigt, wie schwer ein Level ist: Stufe 1 ist eine fröhliche Landschaft,
+Stufe 10 eine rote Höllenwelt. Bei Stufe 11 schaut dich ein Dämon an. Solche Level kann man
+vielleicht gar nicht schaffen. Deshalb geht das nächste Level auch ohne Sieg auf.
+Hinter Level 10 kommen die Level, die Admins gebaut haben.
+
+DEIN ACCOUNT
+Klick im Menü oben auf "Account machen" und such dir einen Benutzernamen aus. Ein
+Passwort kannst du dazunehmen, musst du aber nicht. Du bleibst angemeldet, bis du
+auf "Abmelden" klickst. An einem Computer können mehrere einen Account haben.
+Der Account geht nur auf diesem Computer. Online sieht dein Freund deinen Namen, nimm
+also lieber einen Spitznamen. Beim Update vom USB-Stick kommen die Account-Namen und
+das Spiel-Log auf den Stick, damit der Besitzer sie sieht. Passwörter nicht. Hast du das
+Passwort vergessen, musst du den Account löschen und neu machen.
+
+DAS ZIEL
+Player 1 sitzt im Turm. Der Turm hat 30 Leben und fängt den Schaden zuerst ab.
+Ist er zerstört, steht Player 1 ungeschützt in den Trümmern und hat nur noch
+10 Leben. Der Zombie-Werfer schickt in 6 Raids immer stärkere Zombies. Im
+letzten Raid kommt der Boss. Erst wenn der Boss besiegt ist, kommt Mama mit dem
+Hausschuh, und Player 1 gewinnt. Hat Player 1 keine Leben mehr, gewinnen die
+Zombies.
+
+BOSS-WAFFEN (nur im Bosskampf)
+Orbital-Laser = Kreis + Kreis + Zickzack
+Riesen-Mech   = Rechteck + Rechteck + Zickzack
+Feuer-Drache  = Dreieck + Dreieck + Zickzack
+Mega-Rakete   = Dreieck + Dreieck + Rechteck
+Kraftfeld     = Kreis + Rechteck + Rechteck
+
+ZU ZWEIT AN EINEM GERÄT
+Nach jedem Zug wartet das Spiel 2 Sekunden, bevor der andere Spieler dran ist.
+
+BAUER (PLAYER 1)
+- Zeichne rechts von der gestrichelten Linie eine Form: Linie, Kreis, Dreieck,
+  Rechteck oder Zickzack. Daraus wird eine Erfindung.
+- Formen, die sich berühren, werden kombiniert. Alle Rezepte stehen unter
+  "Erfindungen".
+- Klick eine Erfindung an: reparieren, bewegen, an/aus, und bei Waffen das Ziel
+  und die Schussart wählen.
+- Bomben rollen über schiefe Mauern und explodieren, sobald sie einen Zombie oder
+  eine Zombie-Wand berühren. Ein Klick auf eine Bombe zündet sie sofort. Der
+  gestrichelte Kreis zeigt den Explosionsradius.
+
+ZOMBIE-WERFER
+- Unten in der Leiste spawnst du Zombies.
+- Klick einen Zombie an und dann das Ziel, um anzugreifen.
+- Pistolen-, MG-, Bazooka- und Scharfschützen-Zombie laden automatisch nach. Ist
+  die Munition leer, ist sie nach 2 Ticks wieder voll. Über dem Zombie steht
+  dann "lädt nach" und wie viele Ticks es noch dauert.
+- Im Spiel Zug um Zug schießen diese vier am Ende des Zuges von allein, wenn du
+  ihnen keinen Befehl gibst. Wer neu auf dem Feld ist, wartet eine Runde. Ab und
+  zu ist einer müde und setzt aus. Dein eigener Schießbefehl klappt trotzdem.
+- Im Echtzeit-Modus steuerst du einen angeklickten Zombie selbst: Klick = schießen,
+  Rechtsklick = laufen. Alle anderen steuert ein Bot.
+
+ECHTZEIT-MODUS
+- Battle: Bauen kostet Energie. Besiegte Zombies geben Punkte, Punkte schalten
+  neue Waffen frei.
+- Kreativ: alles frei und unendlich.
+- Leertaste = Pause.
+
+ONLINE
+Einer erstellt einen Raum und sagt den 5-stelligen Code. Der andere gibt ihn ein
+und tritt bei. Beide brauchen dafür Internet.
+Klappt es nach 15 Sekunden nicht, sagt das Spiel Bescheid. Dann geht am besten
+beide ins gleiche WLAN und versucht es noch einmal. Der Code gilt weiter,
+solange der Raum offen ist.
+Am besten habt ihr beide die gleiche Version. Hat einer eine ältere, könnt ihr
+trotzdem spielen. Im Spiel Zug um Zug laden die Zombies dann aber nicht nach und
+schießen nicht von allein.
