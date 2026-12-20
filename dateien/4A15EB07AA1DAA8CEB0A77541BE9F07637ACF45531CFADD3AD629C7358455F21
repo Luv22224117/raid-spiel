@@ -1,0 +1,165 @@
+# Gemeinsame Teile fuer Spiel-Installer und Werkstatt: Computer-Code, Sperrliste des Besitzers, Logbuch.
+# Die Sperrliste (besitzer.js) ist mit dem geheimen Schluessel des Besitzers unterschrieben.
+# Bearbeitet wird diese Datei in RAID-ADMIN\werkzeug; paket-bauen.ps1 kopiert sie nach RAID.
+# Nur ASCII-Zeichen, damit jede PowerShell-Version das Skript richtig liest.
+
+# Der Code dieses Computers: 8 Zeichen aus einem Hash der Windows-Kennung. Die Kennung selbst verlaesst den PC nicht.
+function Get-RaidGeraet {
+    $k = $null
+    try { $k = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction Stop).MachineGuid } catch {}
+    if (-not $k) { $k = $env:COMPUTERNAME }
+    $h = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("RAID!$k"))
+    $abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    return -join ($h[0..7] | ForEach-Object { $abc[$_ % 32] })
+}
+
+function ConvertFrom-RaidHex([string]$Hex) {
+    $b = New-Object byte[] ($Hex.Length / 2)
+    for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($Hex.Substring($i * 2, 2), 16) }
+    return ,$b
+}
+
+# Nur dieses Ziel ist erlaubt, auch wenn in einer Liste etwas anderes steht.
+$RaidNetzMuster = '^https://raw\.githubusercontent\.com/[\w.-]+/[\w.-]+/[\w.-]+/$'
+$RaidSpielDateien = 'index.html', 'peerjs.min.js', 'mod.js', 'ANLEITUNG.txt'
+
+function Test-RaidUnterschrift([string]$Key, [string]$Text, [string]$Sig) {
+    if ($Key -cnotmatch '^[0-9a-f]{512}$' -or $Sig -cnotmatch '^[0-9a-f]{512}$') { return $false }
+    $p = New-Object Security.Cryptography.RSAParameters
+    $p.Modulus = ConvertFrom-RaidHex $Key; $p.Exponent = [byte[]](1, 0, 1)
+    $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+    $rsa.ImportParameters($p)
+    return $rsa.VerifyData([Text.Encoding]::UTF8.GetBytes($Text), 'SHA256', (ConvertFrom-RaidHex $Sig))
+}
+
+# Holt eine Adresse aus dem Internet. Schickt nichts ueber diesen PC mit.
+function Get-RaidNetz([string]$Url, [int]$Ms, [long]$Max) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $w = [Net.WebRequest]::Create($Url); $w.Timeout = $Ms; $w.ReadWriteTimeout = $Ms; $w.AllowAutoRedirect = $false; $w.UserAgent = 'Mozilla/5.0'
+    $a = $w.GetResponse()
+    try {
+        if ([int]$a.StatusCode -ne 200) { throw "Antwort $([int]$a.StatusCode)" }
+        $s = $a.GetResponseStream(); $m = New-Object IO.MemoryStream; $puffer = New-Object byte[] 65536
+        while (($k = $s.Read($puffer, 0, $puffer.Length)) -gt 0) { $m.Write($puffer, 0, $k); if ($m.Length -gt $Max) { throw 'Die Datei ist zu gross.' } }
+        return ,$m.ToArray()
+    } finally { $a.Close() }
+}
+
+# raid.json = {"key","d","s","liste":{"d","s"}}. d = {"nr","dateien":{Name:SHA-256},"werkzeug":{Name:SHA-256}}. Ohne gueltige Unterschrift kommt $null zurueck.
+function Read-RaidNetz([string]$Text, [string]$Key) {
+    try {
+        $o = ConvertFrom-Json $Text
+        if ($o.key -cne $Key -or -not (Test-RaidUnterschrift $Key "netz:$($o.d)" $o.s)) { return $null }
+        $d = ConvertFrom-Json $o.d; $liste = $null
+        foreach ($x in $d.dateien.PSObject.Properties) { if ([string]$x.Value -cnotmatch '^[0-9A-F]{64}$') { return $null } }
+        # werkzeug = die Programme der Werkstatt. Aeltere Fassungen im Internet haben das nicht.
+        if ($d.werkzeug) { foreach ($x in $d.werkzeug.PSObject.Properties) { if ([string]$x.Value -cnotmatch '^[0-9A-F]{64}$') { return $null } } }
+        if (Test-RaidUnterschrift $Key "liste:$($o.liste.d)" $o.liste.s) { $liste = ConvertFrom-Json $o.liste.d }
+        return @{ nr = [long]$d.nr; dateien = $d.dateien; werkzeug = $d.werkzeug; liste = $liste }
+    } catch { return $null }
+}
+
+# Liest besitzer.js. Ohne gueltige Unterschrift kommt $null zurueck.
+function Read-RaidBesitzer([string]$Pfad) {
+    try {
+        if (-not (Test-Path -LiteralPath $Pfad)) { return $null }
+        $m = [regex]::Match([IO.File]::ReadAllText($Pfad), 'RAID_BESITZER=(\{.*\});\s*$', 'Singleline')
+        if (-not $m.Success) { return $null }
+        $o = ConvertFrom-Json $m.Groups[1].Value
+        foreach ($art in 'liste', 'schutz') { if (-not (Test-RaidUnterschrift $o.key "${art}:$($o.$art.d)" $o.$art.s)) { return $null } }
+        $liste = ConvertFrom-Json $o.liste.d
+        if (-not $o.schutz.d.StartsWith('{"nr":' + $liste.nr + ',')) { return $null }
+        # frei = Pruefsummen von allem, was der Besitzer erlaubt hat. Steht in der Liste frei, muss dieser Teil da und echt sein.
+        $frei = $null
+        if ($liste.frei) {
+            if (-not (Test-RaidUnterschrift $o.key "frei:$($o.frei.d)" $o.frei.s)) { return $null }
+            $frei = ConvertFrom-Json $o.frei.d; if ([long]$frei.nr -ne [long]$liste.nr) { return $null }
+        }
+        return @{ key = $o.key; nr = [long]$liste.nr; liste = $liste; roh = $o.liste; frei = $frei }
+    } catch { return $null }
+}
+
+# Pruefsumme vom Inhalt der mod.js, so wie auch das Spiel sie rechnet: nur der JSON-Teil. Leere mod.js = ''.
+function Get-RaidModSumme([string]$Pfad) {
+    if (-not (Test-Path -LiteralPath $Pfad)) { return '' }
+    $m = [regex]::Match([IO.File]::ReadAllText($Pfad), 'RAID_MOD\s*=\s*(\{.*\})\s*;\s*$', 'Singleline')
+    if (-not $m.Success) { return 'unlesbar' }
+    if ($m.Groups[1].Value -eq '{}') { return '' }
+    return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($m.Groups[1].Value))) -replace '-', '').ToLowerInvariant()
+}
+# Hat der Besitzer diese Datei erlaubt? Ohne Besitzer (oder mit einer Liste von frueher) gilt alles.
+function Test-RaidFrei($Besitzer, [string]$Name, [string]$Pfad) {
+    if (-not $Besitzer -or -not $Besitzer.frei) { return $true }
+    if ($Name -eq 'mod.js') { $s = Get-RaidModSumme $Pfad; return $s -eq '' -or @($Besitzer.frei.mod) -contains $s }
+    if ($Name -eq 'index.html') { return (Test-Path -LiteralPath $Pfad) -and @($Besitzer.frei.index) -contains (Get-FileHash -LiteralPath $Pfad -Algorithm SHA256).Hash }
+    return $true
+}
+
+# Schreibt eine Zeile ins Logbuch auf dem Stick. Geht das nicht (z.B. Schreibschutz), laeuft alles normal weiter.
+function Write-RaidLog([string]$Programm, [string]$Art, [string[]]$Dateien, [string]$Mod) {
+    try {
+        $ordner = Join-Path (Split-Path $Programm -Parent) 'logbuch'
+        New-Item -ItemType Directory -Force -Path $ordner -ErrorAction Stop | Out-Null
+        $id = Get-RaidGeraet; $zeit = Get-Date; $name = ''
+        if ($Mod) {
+            $kopien = Join-Path $ordner 'mod'; New-Item -ItemType Directory -Force -Path $kopien -ErrorAction Stop | Out-Null
+            $name = $zeit.ToString('yyyy-MM-dd_HH-mm-ss') + "_$id.js"
+            Copy-Item -LiteralPath $Mod -Destination (Join-Path $kopien $name) -Force -ErrorAction Stop
+            Get-ChildItem -LiteralPath $kopien -Filter '*.js' | Sort-Object Name -Descending | Select-Object -Skip 40 | Remove-Item -Force
+        }
+        $z = ConvertTo-Json -Compress @{ zeit = $zeit.ToString('yyyy-MM-dd HH:mm:ss'); id = $id; pc = [string]$env:COMPUTERNAME; art = $Art; dateien = @($Dateien | Where-Object { $_ }); mod = $name }
+        [IO.File]::AppendAllText((Join-Path $ordner 'logbuch.txt'), $z + "`r`n", (New-Object Text.UTF8Encoding $false))
+    } catch {}
+}
+
+# Alle Laufwerke ausser C:, auf denen der Ordner RAID mit dem Spiel liegt.
+function Find-RaidStick {
+    foreach ($d in [IO.DriveInfo]::GetDrives()) {
+        if ($d.Name -eq "$env:SystemDrive\" -or ($d.DriveType -ne 'Removable' -and $d.DriveType -ne 'Fixed') -or -not $d.IsReady) { continue }
+        $p = Join-Path $d.Name 'RAID\programm'
+        if (Test-Path -LiteralPath (Join-Path $p 'index.html')) { $p }
+    }
+}
+
+# Sichert Account-Namen und Spiel-Log dieses PCs auf den Stick: RAID\logbuch\spieler\<Spieler-Code>.json
+# Beides liegt im Speicher des Browsers. Darum oeffnet sich hier das Spiel und gibt die Daten an diesen PC zurueck
+# (nur localhost, mit einem Geheimwort). Passwoerter gibt das Spiel nicht heraus.
+# -Zu: Das Fenster schliesst sich danach wieder. $RaidOffen sagt, ob das Spiel aufgegangen ist.
+$RaidOffen = $false
+function Save-RaidSpieler([string]$Programm, [string]$Html, [string]$Edge, [switch]$Zu) {
+    $tcp = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $tcp.Start(); $port = $tcp.LocalEndpoint.Port; $tcp.Stop()
+    $wort = [Guid]::NewGuid().ToString('N'); $text = $null; $utf8 = New-Object Text.UTF8Encoding $false
+    $l = New-Object Net.HttpListener; $l.Prefixes.Add("http://localhost:$port/"); $l.Start()
+    try {
+        Start-Process $Edge "--app=`"$(([Uri]$Html).AbsoluteUri)#stick=$port.$wort$(if ($Zu) { '.zu' })`""
+        $script:RaidOffen = $true; $ende = (Get-Date).AddSeconds(25)
+        while ($null -eq $text -and (Get-Date) -lt $ende) {
+            $w = $l.GetContextAsync(); while (-not $w.Wait(200) -and (Get-Date) -lt $ende) { }
+            if (-not $w.IsCompleted) { break }
+            $q = $w.Result.Request; $r = $w.Result.Response; $r.StatusCode = 404
+            if ($q.Url.AbsolutePath -ceq "/$wort") {
+                # Manche Browser fragen erst, ob eine Seite diesen PC ansprechen darf.
+                $r.StatusCode = 204; $r.Headers['Access-Control-Allow-Origin'] = '*'; $r.Headers['Access-Control-Allow-Private-Network'] = 'true'
+                if ($q.HttpMethod -eq 'POST' -and $q.ContentLength64 -gt 0 -and $q.ContentLength64 -le 1MB) { $text = (New-Object IO.StreamReader($q.InputStream, $utf8)).ReadToEnd() }
+            }
+            $r.Close()
+        }
+        if ($null -ne $text) { Start-Sleep -Milliseconds 200 }
+    } finally { $l.Close() }
+    if ($null -eq $text) { throw 'Das Spiel hat nicht geantwortet.' }
+
+    $o = ConvertFrom-Json $text
+    $konten = @($o.konten | Where-Object { $_.name } | Select-Object -First 20 | ForEach-Object {
+        $n = ([string]$_.name) -replace '[\x00-\x1f]', ''; $s = [string]$_.seit
+        [ordered]@{ name = $n.Substring(0, [Math]::Min(16, $n.Length)); passwort = [bool]$_.passwort; aktiv = [bool]$_.aktiv; seit = $(if ($s -match '^\d{4}-\d\d-\d\d$') { $s } else { '' }) }
+    })
+    $ordner = Join-Path (Split-Path $Programm -Parent) 'logbuch\spieler'; New-Item -ItemType Directory -Force -Path $ordner | Out-Null
+    $id = Get-RaidGeraet; $ziel = Join-Path $ordner "$id.json"; $alt = @()
+    # Alte Zeilen auf dem Stick bleiben, auch wenn der Browser seinen Speicher geleert hat.
+    if (Test-Path -LiteralPath $ziel) { try { $alt = @((ConvertFrom-Json ([IO.File]::ReadAllText($ziel, $utf8))).log) } catch {} }
+    $da = New-Object 'Collections.Generic.HashSet[string]'
+    $log = @(@($alt) + @($o.log) | Where-Object { $_ -is [string] -and $_.Length -le 200 -and $_ -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\|' -and $da.Add($_) } | Sort-Object { $_.Substring(0, 19) } | Select-Object -Last 2000)
+    $j = ConvertTo-Json -Compress -Depth 4 ([ordered]@{ zeit = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); id = $id; pc = [string]$env:COMPUTERNAME; konten = $konten; log = $log })
+    [IO.File]::WriteAllText("$ziel.neu", $j, $utf8); Move-Item -LiteralPath "$ziel.neu" -Destination $ziel -Force
+    return "$($konten.Count) Accounts und $($log.Count) Zeilen aus dem Spiel-Log"
+}
