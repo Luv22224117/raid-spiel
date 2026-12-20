@@ -1,0 +1,95 @@
+# Startet die RAID!-Werkstatt: ein kleiner Server nur fuer diesen PC (localhost) und die Seite dazu.
+# Nur ASCII-Zeichen, damit jede PowerShell-Version das Skript richtig liest.
+# -Neu setzt das Skript selbst, wenn es sich nach einem Update neu startet. Dann sucht es nicht noch einmal.
+param([switch]$OhneBrowser, [string]$Stick, [string]$Neu)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'stick.ps1')
+$Werk = Split-Path $PSScriptRoot -Parent
+$Spiel = Join-Path $Werk 'spiel'
+$MaxBytes = 40MB
+
+# Neueste Sperrliste vom Stick holen, falls gerade einer steckt. Ausgeschlossene Computer duerfen nicht basteln.
+try { $s = @(if ($Stick) { $Stick } else { Find-RaidStick }); if ($s.Count -eq 1) { Sync-RaidBesitzer $Werk $s[0] -NurHolen | Out-Null } } catch {}
+# Im Internet nach Updates suchen. Ohne Internet geht es mit dem letzten Stand weiter.
+if (-not $Neu -and -not (Test-RaidBesitzer $Werk)) {
+    Write-Host '  Suche nach Updates ...'
+    $u = Update-RaidWerkstatt $Werk; Write-Host "  Internet: $($u.was)"
+    $Neu = if ($u.eigene) { 'eigene' } elseif ($u.werkzeug -or $u.spiel) { 'update' } else { 'nein' }
+    if ($u.werkzeug) {
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Neu', $Neu); if ($OhneBrowser) { $a += '-OhneBrowser' }; if ($Stick) { $a += '-Stick', $Stick }
+        & (Join-Path $PSHOME 'powershell.exe') @a; exit $LASTEXITCODE
+    }
+}
+if (Test-RaidAusgeschlossen $Werk) { Write-Host "Der Besitzer hat diesen Computer ($(Get-RaidGeraet)) als Admin ausgeschlossen." -ForegroundColor Red; Write-Host 'Spielen geht weiter. Frag den Besitzer, wenn du wieder Admin sein willst.'; if (-not $OhneBrowser) { Start-Sleep 12 }; exit 1 }
+$Besitzer = Test-RaidBesitzer $Werk
+if ($Besitzer) { . (Join-Path $PSScriptRoot 'besitzer.ps1') }
+$Offen = -not $Besitzer   # Beim Besitzer geht die Werkstatt erst nach dem Passwort auf.
+
+# Das Geheimwort kennt nur die Seite, die wir selbst oeffnen. Andere Webseiten koennen so nichts speichern.
+$Wort = [guid]::NewGuid().ToString('N')
+$server = $null
+foreach ($port in 8791..8799) {
+    try { $server = New-Object Net.HttpListener; $server.Prefixes.Add("http://localhost:$port/"); $server.Start(); break } catch { $server = $null }
+}
+if (-not $server) { Write-Host 'Die Werkstatt konnte nicht starten. Ist sie schon mehrmals offen?' -ForegroundColor Red; Start-Sleep 8; exit 1 }
+
+$Typ = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.txt' = 'text/plain; charset=utf-8' }
+function Send-Antwort($r, [int]$code, [string]$typ, [byte[]]$daten) {
+    $r.StatusCode = $code; $r.ContentType = $typ
+    $r.Headers['Cache-Control'] = 'no-store'; $r.Headers['Content-Security-Policy'] = "frame-ancestors 'self'"
+    $r.ContentLength64 = $daten.Length; $r.OutputStream.Write($daten, 0, $daten.Length); $r.Close()
+}
+function Send-Json($r, [int]$code, $o) { Send-Antwort $r $code 'application/json; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $o -Compress))) }
+
+$url = "http://localhost:$port/$(if ($Neu -in 'update', 'eigene') { "?neu=$Neu" })#$Wort"
+Write-Host ''
+Write-Host '  RAID! Werkstatt laeuft.' -ForegroundColor Green
+Write-Host '  Lass dieses Fenster offen, solange du bastelst. Zum Beenden einfach schliessen.'
+if ($OhneBrowser) { Write-Host "URL $url" } else { Start-Process $url }
+
+while ($server.IsListening) {
+    $c = $server.GetContext(); $q = $c.Request; $r = $c.Response
+    try {
+        $pfad = $q.Url.AbsolutePath
+        if ($q.HttpMethod -eq 'GET') {
+            $datei = $null
+            if (-not $Offen) { if ($pfad -eq '/') { $datei = Join-Path $PSScriptRoot 'besitzer-passwort.html' } }
+            elseif ($pfad -eq '/') { $datei = Join-Path $PSScriptRoot 'werkstatt.html' }
+            elseif ($pfad -eq '/level-seite.js') { $datei = Join-Path $PSScriptRoot 'level-seite.js' }
+            elseif ($Besitzer -and $pfad -eq '/besitzer-seite.js') { $datei = Join-Path $PSScriptRoot 'besitzer-seite.js' }
+            elseif ($pfad.StartsWith('/spiel/') -and ($RaidDateien + 'besitzer.js') -contains $pfad.Substring(7)) { $datei = Join-Path $Spiel $pfad.Substring(7) }
+            if ($datei -and (Test-Path -LiteralPath $datei)) { Send-Antwort $r 200 $Typ[[IO.Path]::GetExtension($datei)] ([IO.File]::ReadAllBytes($datei)) }
+            else { Send-Antwort $r 404 'text/plain' ([byte[]]@()) }
+            continue
+        }
+        if ($q.HttpMethod -ne 'POST' -or $q.Headers['X-RAID'] -cne $Wort) { Send-Json $r 403 @{ ok = $false; code = 'verboten' }; continue }
+        if (Test-RaidAusgeschlossen $Werk) { Send-Json $r 200 @{ ok = $false; code = 'kein-admin'; fehler = 'Der Besitzer hat diesen Computer als Admin ausgeschlossen.' }; continue }
+        if (-not $Offen) {
+            if ($pfad -ne '/api/passwort') { Send-Json $r 403 @{ ok = $false; code = 'passwort'; fehler = 'Gib zuerst das Besitzer-Passwort ein.' }; continue }
+            $Offen = Test-RaidPasswort (Read-RaidText $q 1KB) (Join-Path $Werk 'besitzer\passwort.txt')
+            if (-not $Offen) { Start-Sleep 1 }
+            Send-Json $r 200 @{ ok = $Offen; fehler = $(if (-not $Offen) { 'Das Passwort ist falsch.' }) }
+        } elseif ($pfad -eq '/api/speichern') {
+            if ($q.ContentLength64 -le 0 -or $q.ContentLength64 -gt $MaxBytes) { Send-Json $r 413 @{ ok = $false; code = 'zu-gross' }; continue }
+            $text = (New-Object IO.StreamReader($q.InputStream, [Text.Encoding]::UTF8)).ReadToEnd()
+            if (-not ($text.StartsWith('{') -and $text.EndsWith('}'))) { Send-Json $r 400 @{ ok = $false; code = 'kein-json' }; continue }
+            $mod = Join-Path $Spiel 'mod.js'; $sich = Join-Path $Werk 'sicherung\mod'
+            New-Item -ItemType Directory -Force -Path $sich | Out-Null
+            if (Test-Path -LiteralPath $mod) { Copy-Item -LiteralPath $mod -Destination (Join-Path $sich ('mod_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.js')) -Force }
+            Get-ChildItem -LiteralPath $sich -Filter 'mod_*.js' | Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force
+            $kopf = "// RAID! - eigene Inhalte aus der Werkstatt. Nicht von Hand aendern, sondern mit der Werkstatt.`nwindow.RAID_MOD="
+            [IO.File]::WriteAllText("$mod.neu", $kopf + $text + ";`n", (New-Object Text.UTF8Encoding $false))
+            Move-Item -LiteralPath "$mod.neu" -Destination $mod -Force
+            Send-Json $r 200 @{ ok = $true; code = 'gespeichert' }
+        } elseif ($pfad -eq '/api/stick') {
+            $bei = $q.QueryString['bei']; if ($bei -ne 'pc' -and $bei -ne 'stick') { $bei = '' }
+            $erg = Sync-RaidStick $Werk $Stick $bei
+            if ($Besitzer -and $erg.stick) { Import-RaidLogbuch $erg.stick; Import-RaidVorschlaege $erg.stick }
+            Send-Json $r 200 $erg
+        } elseif ($Besitzer -and $pfad.StartsWith('/api/besitzer/')) {
+            Invoke-RaidBesitzer $pfad.Substring(14) $q $r
+        } elseif ($pfad -eq '/api/ordner') {
+            Start-Process explorer.exe "`"$Spiel`""; Send-Json $r 200 @{ ok = $true }
+        } else { Send-Json $r 404 @{ ok = $false; code = 'unbekannt' } }
+    } catch { Write-Host "  Fehler: $($_.Exception.Message)" -ForegroundColor Yellow; try { Send-Json $r 500 @{ ok = $false; code = 'fehler'; fehler = $_.Exception.Message } } catch {} }
+}
