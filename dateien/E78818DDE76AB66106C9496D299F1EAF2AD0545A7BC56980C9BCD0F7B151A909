@@ -1,0 +1,34 @@
+# Laedt alle Aenderungen aus der Werkstatt auf den USB-Stick.
+# Start: Verknuepfung "RAID! auf den Stick laden" oder STICK-AKTUALISIEREN.bat auf dem Stick.
+# Nur ASCII-Zeichen, damit jede PowerShell-Version das Skript richtig liest.
+param([string]$Stick, [string]$Bei)
+
+. (Join-Path $PSScriptRoot 'stick.ps1')
+$Werk = Split-Path $PSScriptRoot -Parent
+
+Write-Host 'RAID! wird auf den Stick geladen ...' -ForegroundColor Cyan
+$e = Sync-RaidStick $Werk $Stick $Bei
+if ($e.code -eq 'konflikt') {
+    Write-Host 'Achtung: Hier UND auf dem Stick wurde etwas geaendert:' -ForegroundColor Yellow
+    $e.konflikt | ForEach-Object { Write-Host "  $_" }
+    Write-Host 'Was ersetzt wird, kommt vorher in den Ordner sicherung.'
+    $a = Read-Host 'Was soll gelten? P = dieser PC, S = der Stick, Enter = nichts tun'
+    if ($a -eq 'p') { $e = Sync-RaidStick $Werk $Stick 'pc' } elseif ($a -eq 's') { $e = Sync-RaidStick $Werk $Stick 'stick' }
+}
+switch ($e.code) {
+    'fertig' {
+        $e.hoch | ForEach-Object { Write-Host "  auf den Stick:  $_" }
+        $e.runter | ForEach-Object { Write-Host "  vom Stick geholt:  $_" }
+        if ($e.vorschlag) { Write-Host 'Es gibt Aenderungen, die der Besitzer erst noch erlauben muss.' -ForegroundColor Yellow }
+        Write-Host 'Fertig! Wirf den Stick aus, bevor du ihn abziehst.' -ForegroundColor Green
+    }
+    'vorschlag' { Write-Host 'Geschickt! Deine Aenderungen gelten, sobald der Besitzer sie erlaubt hat. Wirf den Stick aus, bevor du ihn abziehst.' -ForegroundColor Green }
+    'nicht-unterschrieben' { Write-Host 'Das Spiel hier wurde geaendert, aber noch nicht unterschrieben. Starte "RAID! Besitzer" und lade von dort hoch.' -ForegroundColor Red }
+    'schon-aktuell' { Write-Host 'Auf dem Stick ist schon alles aktuell.' -ForegroundColor Green }
+    'konflikt' { Write-Host 'Es wurde nichts geaendert.' -ForegroundColor Yellow }
+    'kein-admin' { Write-Host "Der Besitzer hat diesen Computer ($(Get-RaidGeraet)) als Admin ausgeschlossen. Es wurde nichts hochgeladen." -ForegroundColor Red }
+    'kein-stick' { Write-Host 'Kein Stick mit dem Ordner RAID gefunden. Steck ihn ein und starte noch einmal.' -ForegroundColor Red }
+    'viele-sticks' { Write-Host 'Es stecken mehrere RAID-Sticks. Lass nur einen stecken und starte noch einmal.' -ForegroundColor Red }
+    default { Write-Host "Das hat nicht geklappt: $($e.fehler)" -ForegroundColor Red }
+}
+if ($e.ok) { exit 0 } else { exit 1 }
