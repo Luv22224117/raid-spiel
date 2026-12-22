@@ -1,0 +1,16 @@
+// Shadow Crew in der Werkstatt: Karten-Editor, Terminal und Zuschauen.
+// Das Spiel laeuft in einem Rahmen. Die Karten liegen in mod.karten und gehen den gleichen Weg wie die Level (Freigabe vom Besitzer).
+(()=>{
+ const nav=document.querySelector('nav'),main=document.querySelector('main');
+ window.SC_BRUECKE={get karten(){return JSON.parse(JSON.stringify(mod.karten||[]))},geaendert(l){if(!bereit)return;mod.karten=JSON.parse(JSON.stringify(l));geaendert()}};
+ const seite=(id,name,text,modus)=>{
+  const s=el('section',{id:'s-'+id,hidden:true}),gross=el('button',{textContent:'Vollbild',onclick(){r.requestFullscreen().catch(()=>{})}});
+  const r=el('iframe',{title:name});r.allow='fullscreen';r.style.cssText='width:100%;height:max(560px,calc(100vh - 250px));border:0;border-radius:12px;background:#070a1f;display:block';
+  s.append(el('p',{textContent:text}),el('div',{className:'zeile'},gross),r);main.append(s);
+  const b=el('button',{textContent:name});b.dataset.seite=id;b.setAttribute('aria-pressed','false');nav.append(b);
+  // Beim Verlassen anhalten, damit das Spiel nicht im Hintergrund weiterlaeuft
+  b.addEventListener('seite',()=>{if(!bereit){melde('Die Werkstatt lädt noch. Klick gleich noch einmal.','fehler');return}if(!r.getAttribute('src'))r.src='/spiel/index.html?shadow='+modus});
+  nav.addEventListener('click',e=>{const q=e.target.closest('[data-seite]');if(q&&q!==b&&modus==='admin'&&r.getAttribute('src')){r.removeAttribute('src');r.src='about:blank';r.removeAttribute('src')}})};
+ seite('sckarten','Shadow Crew: Karten','Baue eigene Karten. Räume, Gänge, Schächte, Aufgaben und Möbel kannst du überall hinsetzen. Danach „Speichern“ drücken.','editor');
+ seite('scadmin','Shadow Crew: Terminal','Schau Runden zu und gib Befehle ein. Bei Freunden brauchst du den Code, und der Host muss zuerst Ja sagen.','admin');
+})();
