@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAID! Werkstatt</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#181d20;color:#eef1f2;font:16px/1.5 "Trebuchet MS",Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:#3b454b;border:1px solid #56636a;border-radius:8px;padding:8px 16px;cursor:pointer;font-weight:700}
+button:hover{background:#4a565d}
+button:disabled{opacity:.45;cursor:default}
+button.haupt{background:#c8741a;border-color:#e89340}
+button.haupt:hover{background:#dc8426}
+button.gut{background:#5d7a24;border-color:#86a84a}
+button.gut:hover{background:#6d8d2d}
+:focus-visible{outline:3px solid #ffb43a;outline-offset:2px}
+input,select,textarea{background:#101416;border:1px solid #4a555b;border-radius:6px;padding:7px 9px}
+input[type=number]{width:96px}
+input[type=checkbox]{width:18px;height:18px;accent-color:#c8741a;vertical-align:-3px}
+header{position:sticky;top:0;z-index:5;background:#242b2f;border-bottom:4px solid;border-image:repeating-linear-gradient(135deg,#e0a526 0 14px,#1c1c1c 14px 28px) 4;padding:12px 22px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+h1{font-size:24px;margin:0 auto 0 0;color:#ffb43a}
+h2{font-size:20px;margin:0 0 4px}
+#meldung{padding:10px 22px;background:#2d363b;min-height:44px}
+#meldung.fehler{background:#6b2420}
+#meldung.ok{background:#3d5217}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:18px 22px 0}
+nav button[aria-pressed=true]{background:#eef1f2;color:#181d20}
+main{padding:18px 22px 60px;max-width:1180px}
+p{margin:4px 0 14px;max-width:70ch;color:#c6ced2}
+.zwei{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:26px;align-items:start}
+.liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.ding{padding:6px;font-weight:400;font-size:13px;line-height:1.25;background:#242b2f;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.ding img{width:68px;height:68px;object-fit:contain}
+.ding span{overflow-wrap:anywhere}
+.ding[aria-pressed=true]{border-color:#ffb43a;background:#3a3222}
+.ding.neu::after{content:"geändert";color:#ffb43a;font-size:12px}
+.ding.zu::before{content:"🔒";position:absolute;margin-left:74px}
+.ding.weg img,.ding.weg span{opacity:.35}
+.ding.weg::after{content:"gelöscht";color:#ff9a8a;font-size:12px}
+.formen{display:flex;align-items:center;gap:6px;margin:8px 0;font-weight:700}
+.formen svg,.ding svg{width:34px;height:34px;fill:none;stroke:#ffb43a;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.ding svg{width:18px;height:18px}
+.ding .formen{margin:0;gap:2px}
+.feld{position:sticky;top:90px;background:#242b2f;border-radius:10px;padding:16px}
+.bild{height:170px;display:flex;align-items:center;justify-content:center;border-radius:8px;margin:8px 0 12px;background:repeating-conic-gradient(#39434a 0 25%,#2f383d 0 50%) 0 0/24px 24px;border:2px dashed transparent}
+.bild.drueber{border-color:#ffb43a}
+.bild img{max-width:150px;max-height:150px}
+.zeile{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+label.f{display:flex;flex-direction:column;font-size:14px;color:#c6ced2;gap:2px}
+label.f input,label.f select{color:#eef1f2}
+.breit{width:100%}
+textarea{width:100%;min-height:380px;font:14px/1.5 Consolas,monospace;tab-size:2;white-space:pre;overflow:auto}
+@media(max-width:860px){.zwei{grid-template-columns:1fr}.feld{position:static}}
+</style>
+</head>
+<body>
+<header>
+  <h1>RAID! Werkstatt</h1>
+  <button id="speichern">Speichern</button>
+  <button id="testen" class="gut">Spiel testen</button>
+  <button id="stick" class="haupt">Auf den Stick laden</button>
+</header>
+<div id="meldung" role="status">Die Werkstatt lädt …</div>
+<nav>
+  <button data-seite="bilder" aria-pressed="true">Bilder und Werte</button>
+  <button data-seite="zombies" aria-pressed="false">Neue Zombies</button>
+  <button data-seite="rezepte" aria-pressed="false">Neue Rezepte</button>
+  <button data-seite="code" aria-pressed="false">Programmieren</button>
+</nav>
+<main>
+  <section id="s-bilder">
+    <p>Klick an, was du ändern willst. Dann kannst du ein Bild hochladen oder Werte ändern. Zombies kannst du auch löschen und wieder zurückholen.</p>
+    <div class="zwei">
+      <div><h2>Zombies</h2><div class="liste" id="lz"></div><h2 style="margin-top:22px">Erfindungen</h2><div class="liste" id="li"></div></div>
+      <div class="feld" id="feld"><p>Noch nichts ausgewählt.</p></div>
+    </div>
+  </section>
+  <section id="s-zombies" hidden>
+    <p>Ein neuer Zombie läuft zum Turm und kann schießen, wenn er Munition hat. Er kommt ab dem Raid dazu, den du auswählst. Für Spezialkräfte brauchst du die Seite „Programmieren“.</p>
+    <div class="zeile"><button id="zneu" class="haupt">Neuen Zombie anlegen</button></div>
+    <div class="zwei"><div class="liste" id="ln"></div><div class="feld" id="feldn"><p>Noch kein Zombie ausgewählt.</p></div></div>
+  </section>
+  <section id="s-rezepte" hidden>
+    <p>Ein Rezept sagt, welche Formen zusammen welche Erfindung ergeben. Im Spiel malt man die Formen in einem Zug so, dass sie sich berühren. Deine Erfindung funktioniert wie die Vorlage, die du aussuchst.</p>
+    <div class="zeile"><button id="rneu" class="haupt">Neues Rezept anlegen</button></div>
+    <div class="zwei"><div class="liste" id="lr"></div><div class="feld" id="feldr"><p>Noch kein Rezept ausgewählt.</p></div></div>
+  </section>
+  <section id="s-code" hidden>
+    <p>Hier schreibst du JavaScript. Es läuft jedes Mal, wenn das Spiel startet. Bei Regeln nimm <b>S.rng()</b> statt Math.random(), sonst rechnen zwei Online-Spiele verschieden.</p>
+    <div class="zeile"><span>Beispiel einfügen:</span><button data-bsp="turm">Stärkerer Turm</button><button data-bsp="heilen">Turm heilt sich</button></div>
+    <textarea id="code" spellcheck="false" aria-label="Eigener Code"></textarea>
+    <p id="codeZu" hidden>🔒 Der Besitzer hat den Code gesperrt. Du kannst ihn lesen, aber nicht ändern.</p>
+    <div class="zeile" id="codeSperre"></div>
+    <div class="zeile"><button id="pruefen">Code prüfen</button><button id="ordner">Spielordner öffnen</button></div>
+    <p>Im Spielordner liegt auch <b>index.html</b> mit dem ganzen Spiel. Änderst du sie, wird sie beim Hochladen mitgenommen.</p>
+  </section>
+</main>
+<iframe id="spiel" title="Vorlage" hidden></iframe>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),WORT=location.hash.slice(1);
+const WERTE={hp:['Leben',1,5000],dmg:['Schaden',0,500],ammo:['Munition',1,999],shots:['Schüsse auf einmal',1,20],speed:['Tempo',0,200]};
+const BSP={
+ turm:"// Der Turm hat 50 statt 30 Leben\nconst alterStart = newState;\nnewState = seed => {\n  const s = alterStart(seed);\n  s.tower.hp = s.tower.max = 50;\n  return s;\n};\n",
+ heilen:"// Der Turm heilt sich jeden Tick um 1 Leben, solange er steht\nconst alterTick = doTick;\ndoTick = () => {\n  alterTick();\n  if (!S.over && S.tower.hp > 0 && S.tower.hp < S.tower.max) S.tower.hp++;\n};\n"};
+const LEER=()=>({bilder:{},werte:{},zombies:[],weg:[],rezepte:[],levels:[],karten:[],code:''});
+let mod=LEER(),O=null,wahl=null,wahlN=null,wahlR=null,offen=false,bereit=false;
+// Sperren vom Besitzer. Der Besitzer-Client (besitzer-seite.js) klinkt sich über nachFeld und nachLaden ein.
+let SP=null,gesperrt=new Set(),istBesitzer=false,nachFeld=()=>{},nachLaden=()=>{},nachBereit=()=>{};
+const zu=k=>!istBesitzer&&gesperrt.has(k),zuText=()=>el('p',{textContent:'🔒 Der Besitzer hat das gesperrt. Du kannst es nicht ändern.'});
+
+function melde(t,art){$('meldung').textContent=t;$('meldung').className=art||''}
+function geaendert(){offen=true;$('speichern').textContent='Speichern •'}
+function el(tag,props,...kinder){const e=Object.assign(document.createElement(tag),props);e.append(...kinder);return e}
+async function ruf(pfad,body){let r;try{r=await fetch(pfad,{method:'POST',headers:{'X-RAID':WORT},body:body||''})}catch(e){throw Error('Die Werkstatt ist zu. Starte „RAID! Werkstatt“ auf dem Desktop neu. Lass diese Seite offen, bis du deinen Code kopiert hast.')}
+ const j=await r.json();if(r.status===403)throw Error('Diese Seite ist veraltet. Öffne die Werkstatt neu über den Desktop.');if(j.code==='zu-gross')throw Error('Das ist zu groß. Nimm weniger oder kleinere Bilder.');return j}
+
+// ---------- Laden ----------
+async function lade(){
+ const t=await(await fetch('/spiel/mod.js')).text(),m=/RAID_MOD\s*=\s*(\{[\s\S]*\})\s*;\s*$/.exec(t);
+ if(t.trim()&&!m)throw Error('mod.js ist nicht lesbar. Ältere Fassungen liegen im Ordner sicherung.');
+ if(m)mod={...mod,...JSON.parse(m[1])};
+ const f=$('spiel');await new Promise((ok,nein)=>{f.onload=ok;setTimeout(()=>nein(Error('Das Spiel in der Werkstatt lädt nicht.')),15000);f.src='/spiel/index.html?werkstatt'});
+ O=f.contentWindow.RAID_ORIGINAL;if(!O)throw Error('Dieses Spiel ist zu alt für die Werkstatt, oder index.html hat einen Fehler.');
+ SP=f.contentWindow.RAID_SPERRE||null;gesperrt=new Set(SP?Object.keys(SP.schutz):[]);if(SP)mod=SP.anwenden(mod);
+ $('code').value=mod.code||'';$('code').readOnly=zu('code');$('codeZu').hidden=!zu('code');document.querySelectorAll('[data-bsp]').forEach(b=>b.disabled=zu('code'));
+ bereit=true;nachLaden();zeige();zeigeNeue();zeigeRezepte();if(window.zeigeLevels)zeigeLevels();{const n=new URLSearchParams(location.search).get('neu');if(n==='update')melde('Neues Update aus dem Internet geladen. Viel Spaß!','ok');else if(n==='eigene')melde('Im Internet gibt es ein neues Spiel. Du hast aber eigene Änderungen, die noch nicht erlaubt sind. Die bleiben erst mal. Drück „Auf den Stick laden“, um beides zusammenzubringen.');else melde('Bereit. Such dir etwas aus!')}nachBereit()}
+
+// ---------- Bilder und Werte ----------
+const ZU_ALT='Dafür brauchst du das neue Spiel. Starte auf dem Stick noch einmal ADMIN-INSTALLIEREN.bat.';
+const orig=k=>k[0]==='z'?O.ZT[k.slice(1)]:O.INV[k.slice(2)];
+const wegId=k=>k[0]==='z'?+k.slice(1):k,istWeg=k=>mod.weg.includes(wegId(k)),nurBesitzer=k=>k==='z12'||k[0]==='i';   // so steht es in mod.weg: 3 oder i-kanone
+const bildVon=k=>mod.bilder[k]||O.bild(k);
+function knopf(k,name,an,tu,neu){const b=el('button',{className:'ding'+(neu?' neu':''),type:'button',onclick:tu},el('img',{src:bildVon(k),alt:''}),el('span',{textContent:name}));b.setAttribute('aria-pressed',an);if(gesperrt.has(k))b.classList.add('zu');return b}
+function grau(k,b){if(istWeg(k)){b.classList.remove('neu');b.classList.add('weg')}return b}
+function zeige(){const g=k=>knopf(k,mod.werte[k]?.name||orig(k).name,wahl===k,()=>{wahl=k;zeige()},mod.bilder[k]||mod.werte[k]);
+ $('lz').replaceChildren(...Object.keys(O.ZT).map(t=>{const b=g('z'+t);return grau('z'+t,b)}));$('li').replaceChildren(...Object.keys(O.INV).map(i=>grau('i-'+i,g('i-'+i))));
+ if(!wahl)return;const o=orig(wahl),w=mod.werte[wahl]||{},F=$('feld');F.replaceChildren(el('h2',{textContent:o.name}));if(zu(wahl)){F.append(zuText());return}nachFeld(F,wahl);
+ if(istWeg(wahl)){F.append(el('p',{textContent:(wahl[0]==='z'?'Dieser Zombie ist gelöscht und kommt':'Diese Erfindung ist gelöscht und kommt')+' im Spiel nicht mehr vor.'}));if(nurBesitzer(wahl)&&!istBesitzer){F.append(el('p',{textContent:'Nur der Besitzer kann das zurückholen.'}));return}F.append(el('button',{className:'haupt',textContent:'Zurückholen',onclick(){mod.weg=mod.weg.filter(t=>t!==wegId(wahl));geaendert();zeige();melde(o.name+' ist wieder da. Vergiss das Speichern nicht.','ok')}}));return}
+ if(wahl==='i-mauer')F.append(el('p',{textContent:'Die Mauer malt man selbst. Darum kann sie kein eigenes Bild haben.'}));else F.append(...bildFeld(wahl,zeige));
+ const setz=(k,v)=>{const n={...(mod.werte[wahl]||{})};if(v===''||v==null)delete n[k];else n[k]=v;if(Object.keys(n).length)mod.werte[wahl]=n;else delete mod.werte[wahl];geaendert()};
+ F.append(...werteFelder(o,w,setz,true));
+ F.append(el('button',{textContent:'Alles zurücksetzen',onclick(){delete mod.bilder[wahl];delete mod.werte[wahl];geaendert();zeige()}}));
+ if(nurBesitzer(wahl)&&!istBesitzer){if(wahl==='z12')F.append(el('p',{textContent:'Den Boss kann nur der Besitzer löschen.'}));return}
+ F.append(' ',el('button',{textContent:wahl==='z12'?'Boss löschen':wahl[0]==='z'?'Zombie löschen':'Erfindung löschen',onclick(){if(nurBesitzer(wahl))loescheBasis(wahl,o.name);else loesche(+wahl.slice(1),o.name)}}))}
+function loescheBasis(k,name){if(!O.allesWeg){melde(ZU_ALT,'fehler');return}
+ if(k!=='z12'&&Object.keys(O.INV).filter(i=>!O.INV[i].boss&&i!=='kiste'&&'i-'+i!==k&&!istWeg('i-'+i)).length+mod.rezepte.length<1){melde('Eine Erfindung muss übrig bleiben, sonst kann Player 1 nichts mehr bauen.','fehler');return}
+ mod.weg.push(wegId(k));geaendert();zeige();zeigeRezepte();melde(name+' ist gelöscht. '+(k==='z12'?'Player 1 gewinnt jetzt, wenn er den letzten Raid übersteht. ':'')+'Du kannst das jederzeit zurückholen. Vergiss das Speichern nicht.','ok')}
+function loesche(t,name){if(!O.RAIDS){melde(ZU_ALT,'fehler');return}
+ const da=O.RAIDS.map((r,i)=>r.filter(q=>q!==t&&!mod.weg.includes(q)).length+mod.zombies.filter(z=>z.raid===i+1).length);
+ if(!da.some(n=>n)){melde('Ein Zombie muss übrig bleiben. Leg erst einen neuen an.','fehler');return}
+ mod.weg.push(t);geaendert();zeige();melde(name+' ist gelöscht. Du kannst ihn jederzeit zurückholen. '+(da[0]?'':'Für Raid 1 ist jetzt keiner mehr übrig, darum kommt dort der nächste Zombie schon früher. ')+'Vergiss das Speichern nicht.','ok')}
+function werteFelder(o,w,setz,leer){const out=[],name=el('input',{value:w.name||'',placeholder:o.name,maxLength:30,className:'breit',onchange(){setz('name',this.value.trim())}});
+ out.push(el('label',{className:'f'},'Name',name));const z=el('div',{className:'zeile'});
+ for(const k in WERTE){if(o[k]==null)continue;const[t,a,b]=WERTE[k];z.append(el('label',{className:'f'},t,el('input',{type:'number',min:a,max:b,value:w[k]??(leer?'':o[k]),placeholder:o[k],onchange(){if(this.value===''){setz(k,'');return}const v=Math.max(a,Math.min(b,Math.round(+this.value)||0));this.value=v;setz(k,v)}})))}
+ out.push(z,el('label',{className:'f'},'Beschreibung',el('input',{value:w.desc||'',placeholder:o.desc,maxLength:200,className:'breit',onchange(){setz('desc',this.value.trim())}})));return out}
+
+function bildFeld(k,neu,vorlage){
+ const img=el('img',{src:mod.bilder[k]||O.bild(vorlage||k),alt:'Aktuelles Bild'}),box=el('div',{className:'bild'},img),datei=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp,image/gif',hidden:true}),weiss=el('input',{type:'checkbox'});
+ const nimm=async f=>{if(!f)return;try{mod.bilder[k]=await macheBild(f,weiss.checked);geaendert();neu();melde('Bild ist drin. Vergiss das Speichern nicht.','ok')}catch(e){melde(e.message,'fehler')}};
+ datei.onchange=()=>nimm(datei.files[0]);box.ondragover=e=>{e.preventDefault();box.classList.add('drueber')};box.ondragleave=()=>box.classList.remove('drueber');box.ondrop=e=>{e.preventDefault();box.classList.remove('drueber');nimm(e.dataTransfer.files[0])};
+ const z=el('div',{className:'zeile'},el('button',{className:'haupt',textContent:'Bild hochladen',onclick:()=>datei.click()}));
+ if(mod.bilder[k])z.append(el('button',{textContent:'Spiegeln',async onclick(){mod.bilder[k]=await spiegeln(mod.bilder[k]);geaendert();neu()}}),el('button',{textContent:'Bild entfernen',onclick(){delete mod.bilder[k];geaendert();neu()}}));
+ return[box,datei,z,el('label',{},weiss,' Hellen Hintergrund durchsichtig machen'),el('p',{textContent:k[0]==='z'?'Der Zombie soll nach rechts schauen. Du kannst das Bild auch auf das Feld ziehen.':'Du kannst das Bild auch auf das Feld ziehen.'})]}
+function ladeBild(src){return new Promise((ok,nein)=>{const b=new Image();b.onload=()=>ok(b);b.onerror=()=>nein(Error('Das ist kein Bild, das ich öffnen kann. Nimm PNG, JPG, WebP oder GIF.'));b.src=src})}
+async function macheBild(f,weiss){if(!/^image\/(png|jpeg|webp|gif)$/.test(f.type))throw Error('Bitte nimm ein Bild: PNG, JPG, WebP oder GIF.');
+ const url=URL.createObjectURL(f);let b;try{b=await ladeBild(url)}finally{URL.revokeObjectURL(url)}
+ const s=Math.min(1,640/Math.max(b.width,b.height)),c=el('canvas',{width:Math.max(1,Math.round(b.width*s)),height:Math.max(1,Math.round(b.height*s))}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(b,0,0,c.width,c.height);
+ const W=c.width,H=c.height,d=g.getImageData(0,0,W,H),p=d.data;
+ if(weiss){const seen=new Uint8Array(W*H),st=[];const hell=i=>p[i*4+3]<20||Math.min(p[i*4],p[i*4+1],p[i*4+2])>215;const rein=i=>{if(!seen[i]&&hell(i)){seen[i]=1;st.push(i)}};
+  for(let x=0;x<W;x++){rein(x);rein((H-1)*W+x)}for(let y=0;y<H;y++){rein(y*W);rein(y*W+W-1)}
+  while(st.length){const i=st.pop(),x=i%W;p[i*4+3]=0;if(x)rein(i-1);if(x<W-1)rein(i+1);if(i>=W)rein(i-W);if(i<W*(H-1))rein(i+W)}g.putImageData(d,0,0)}
+ let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(p[(y*W+x)*4+3]>20){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ if(x1<0)throw Error('Auf diesem Bild ist nichts zu sehen.');   // leeren Rand abschneiden, damit die Füße am Boden stehen
+ const w=x1-x0+1,h=y1-y0+1,k=Math.min(1,320/Math.max(w,h)),o=el('canvas',{width:Math.max(1,Math.round(w*k)),height:Math.max(1,Math.round(h*k))});o.getContext('2d').drawImage(c,x0,y0,w,h,0,0,o.width,o.height);return o.toDataURL('image/png')}
+async function spiegeln(src){const b=await ladeBild(src),c=el('canvas',{width:b.width,height:b.height}),g=c.getContext('2d');g.translate(b.width,0);g.scale(-1,1);g.drawImage(b,0,0);return c.toDataURL('image/png')}
+
+// ---------- Neue Zombies ----------
+const bildN=z=>mod.bilder['z'+z.id]||O.bild('z'+(z.aussehen||1));
+function zeigeNeue(){$('ln').replaceChildren(...mod.zombies.map(z=>{const b=el('button',{className:'ding',type:'button',onclick(){wahlN=z.id;zeigeNeue()}},el('img',{src:bildN(z),alt:''}),el('span',{textContent:z.name}));b.setAttribute('aria-pressed',wahlN===z.id);if(gesperrt.has('z'+z.id))b.classList.add('zu');return b}));
+ const z=mod.zombies.find(q=>q.id===wahlN),F=$('feldn');if(!z){F.replaceChildren(el('p',{textContent:'Noch kein Zombie ausgewählt.'}));return}
+ const k='z'+z.id,setz=(n,v)=>{z[n]=v;geaendert()};F.replaceChildren(el('h2',{textContent:z.name}));if(zu(k)){F.append(zuText());return}nachFeld(F,k);
+ F.append(...bildFeld(k,zeigeNeue,'z'+(z.aussehen||1)));
+ const aus=el('select',{onchange(){setz('aussehen',+this.value);zeigeNeue()}},...Object.keys(O.ZT).map(t=>el('option',{value:t,textContent:O.ZT[t].name,selected:+t===(z.aussehen||1)})));
+ const raid=el('select',{onchange(){setz('raid',+this.value)}},...[1,2,3,4,5].map(r=>el('option',{value:r,textContent:'Raid '+r,selected:r===z.raid})));
+ const schiesst=el('input',{type:'checkbox',checked:z.ammo>0,onchange(){if(this.checked)Object.assign(z,{ammo:10,shots:1,dmg:5});else{delete z.ammo;delete z.shots;delete z.dmg}geaendert();zeigeNeue()}});
+ F.append(el('div',{className:'zeile'},el('label',{className:'f'},'Sieht aus wie',aus),el('label',{className:'f'},'Kommt ab',raid)),el('label',{},schiesst,' Kann schießen'));
+ F.append(...werteFelder(z,z,(n,v)=>{if(v===''){if(n==='name'||n in WERTE){zeigeNeue();return}delete z[n];geaendert();return}setz(n,v);if(n==='name')zeigeNeue()},false));
+ F.append(el('button',{textContent:'Zombie löschen',onclick(){if(!O.RAIDS?.some(r=>r.some(q=>!mod.weg.includes(q)))&&mod.weg.length&&mod.zombies.length<2){melde('Ein Zombie muss übrig bleiben. Hol erst einen anderen zurück.','fehler');return}if(!confirm(z.name+' wirklich löschen?'))return;mod.zombies=mod.zombies.filter(q=>q!==z);delete mod.bilder[k];wahlN=null;geaendert();zeigeNeue()}}))}
+$('zneu').onclick=()=>{if(!bereit)return;const id=Math.max(100,...mod.zombies.map(z=>z.id))+1;if(id>999){melde('Mehr neue Zombies gehen nicht.','fehler');return}mod.zombies.push({id,name:'Neuer Zombie '+(id-100),aussehen:1,raid:1,hp:20,speed:25,color:'#7bd84a',desc:'Aus der Werkstatt'});wahlN=id;geaendert();zeigeNeue()};
+
+// ---------- Neue Rezepte ----------
+const schluessel=f=>[...f].sort().join('+'),formText=f=>f.map(s=>O.FORM.name[s]).join(' + ');
+const formBild=f=>{const d=el('div',{className:'formen'});d.innerHTML=f.map(s=>O.FORM.svg[s]).join('<b>+</b>');return d};   // nur feste Zeichnungen aus dem Spiel
+const eigenes=(f,ausser)=>mod.rezepte.find(r=>r!==ausser&&schluessel(r.formen)===schluessel(f));
+const belegt=f=>{const i=O.RMAP[schluessel(f)];return i&&!istWeg('i-'+i)?i:null};   // gelöschte Erfindungen geben ihre Formen frei
+function freieFormen(){const F=Object.keys(O.FORM.name);for(const a of F)for(const b of F)for(const c of F){const f=[a,b,c];if(!belegt(f)&&!eigenes(f))return f}return null}
+function zeigeRezepte(){const F=$('feldr');if(!O.RMAP){$('rneu').disabled=true;F.replaceChildren(el('p',{textContent:ZU_ALT}));return}
+ $('rneu').disabled=false;$('lr').replaceChildren(...mod.rezepte.map(r=>{const b=el('button',{className:'ding',type:'button',onclick(){wahlR=r.id;zeigeRezepte()}},el('img',{src:mod.bilder['i-eigen'+r.id]||O.bild('i-'+r.wie),alt:''}),el('span',{textContent:r.name}),formBild(r.formen));b.setAttribute('aria-pressed',wahlR===r.id);if(gesperrt.has('i-eigen'+r.id))b.classList.add('zu');return b}));
+ const r=mod.rezepte.find(q=>q.id===wahlR);if(!r){F.replaceChildren(el('p',{textContent:'Noch kein Rezept ausgewählt.'}));return}
+ const k='i-eigen'+r.id,o=O.INV[r.wie],ersetzt=belegt(r.formen);if(zu(k)){F.replaceChildren(el('h2',{textContent:r.name}),formBild(r.formen),zuText());return}
+ const formWahl=i=>el('select',{onchange(){const f=[0,1,2].map(j=>j===i?this.value:r.formen[j]).filter(Boolean),b=eigenes(f,r);if(b)melde(formText(f)+' gehört schon zu deinem Rezept „'+b.name+'“.','fehler');else{r.formen=f;geaendert()}zeigeRezepte()}},...(i===2?[el('option',{value:'',textContent:'keine'})]:[]),...Object.keys(O.FORM.name).map(s=>el('option',{value:s,textContent:O.FORM.name[s],selected:r.formen[i]===s})));
+ const wie=el('select',{className:'breit',onchange(){r.wie=this.value;for(const w in WERTE)delete r[w];geaendert();zeigeRezepte()}},...Object.keys(O.INV).filter(i=>i!=='mauer'&&i!=='kiste').map(i=>el('option',{value:i,textContent:O.INV[i].name,selected:i===r.wie})));
+ F.replaceChildren(el('h2',{textContent:r.name}),formBild(r.formen),el('div',{className:'zeile'},...[0,1,2].map(i=>el('label',{className:'f'},'Form '+(i+1),formWahl(i)))),
+  el('p',{textContent:ersetzt?'Dieses Rezept gehört im Spiel schon zu: '+O.INV[ersetzt].name+'. Deine Erfindung ersetzt es.':'Dieses Rezept ist noch frei.'}),
+  el('label',{className:'f'},'Funktioniert wie',wie),el('p',{textContent:o.desc+(o.boss?' Boss-Waffen gibt es nur im Bosskampf.':'')}),
+  ...bildFeld(k,zeigeRezepte,'i-'+r.wie),
+  ...werteFelder({...o,desc:'Funktioniert wie: '+o.name},r,(n,v)=>{if(v===''){if(n!=='name')delete r[n]}else r[n]=v;geaendert();zeigeRezepte()},true),
+  el('button',{textContent:'Rezept löschen',onclick(){if(!confirm(r.name+' wirklich löschen?'))return;mod.rezepte=mod.rezepte.filter(q=>q!==r);delete mod.bilder[k];wahlR=null;geaendert();zeigeRezepte()}}));nachFeld(F,k)}
+$('rneu').onclick=()=>{if(!bereit)return;const formen=freieFormen();if(!formen){melde('Alle freien Formen sind vergeben. Ändere oder lösch eins deiner Rezepte.','fehler');return}
+ const id=Math.max(0,...mod.rezepte.map(r=>r.id))+1;mod.rezepte.push({id,name:'Neue Erfindung '+id,formen,wie:'kanone'});wahlR=id;geaendert();zeigeRezepte()};
+
+// ---------- Programmieren ----------
+$('code').oninput=()=>{mod.code=$('code').value;geaendert()};
+$('code').onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();$('code').setRangeText('  ',$('code').selectionStart,$('code').selectionEnd,'end');$('code').oninput()}};
+document.querySelectorAll('[data-bsp]').forEach(b=>b.onclick=()=>{const c=$('code'),t=BSP[b.dataset.bsp];if(c.value.includes(t.split('\n')[0])){melde('Dieses Beispiel steht schon im Code.');return}c.value=(c.value.trim()?c.value.trimEnd()+'\n\n':'')+t;c.oninput();melde('Beispiel eingefügt. Drück „Spiel testen“.','ok')});
+function codeFehler(){try{new Function(mod.code||'');return null}catch(e){return e.message}}
+$('pruefen').onclick=()=>{const f=codeFehler();melde(f?'Im Code ist ein Schreibfehler: '+f:'Der Code ist richtig geschrieben. Ob er tut, was du willst, siehst du beim Testen.',f?'fehler':'ok')};
+$('ordner').onclick=()=>ruf('/api/ordner').catch(e=>melde(e.message,'fehler'));
+
+// ---------- Speichern, testen, Stick ----------
+async function speichern(){if(!bereit)return false;if(!offen)return true;const f=codeFehler();if(f){melde('Nicht gespeichert. Im Code ist ein Schreibfehler: '+f,'fehler');return false}
+ const leer=!Object.keys(mod.bilder).length&&!Object.keys(mod.werte).length&&!mod.zombies.length&&!mod.weg.length&&!mod.rezepte.length&&!mod.levels.length&&!(mod.karten||[]).length&&!(mod.code||'').trim();
+ const d=new Date(),text=leer?'{}':JSON.stringify({...mod,stand:d.toLocaleDateString('de-DE')+' '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})});offen=false;
+ try{const r=await ruf('/api/speichern',text);if(!r.ok)throw Error('Speichern hat nicht geklappt: '+(r.fehler||r.code))}catch(e){offen=true;melde(e.message,'fehler');return false}
+ if(!offen)$('speichern').textContent='Speichern';melde('Gespeichert.','ok');return true}
+$('speichern').onclick=()=>speichern();
+$('testen').onclick=async()=>{const w=window.open('about:blank','raidtest');if(await speichern()){if(w)w.location='/spiel/index.html?test';else melde('Der Browser hat das Testfenster blockiert. Erlaub Pop-ups für diese Seite.','fehler')}else if(w)w.close()};
+const namen=l=>l.map(n=>n==='besitzer.js'?'Sperren und Banns':n).join(', ');
+async function stick(bei){const k=$('stick');k.disabled=true;try{if(!await speichern())return;melde('Lade auf den Stick …');const r=await ruf('/api/stick'+(bei?'?bei='+bei:''));
+  if(r.code==='fertig'||r.code==='schon-aktuell'||r.code==='vorschlag'){melde(r.code==='fertig'?'Fertig! '+(r.hoch.length?'Auf den Stick geladen: '+namen(r.hoch)+'. ':'')+(r.runter.length?'Vom Stick geholt: '+namen(r.runter)+'. ':'')+'Wirf den Stick aus, bevor du ihn abziehst.':'Auf dem Stick ist schon alles aktuell.','ok');if(istBesitzer&&r.vorschlag)melde('Fertig! Auf dem Stick hatte jemand etwas geändert. Das liegt jetzt unter Freigabe und gilt erst, wenn du es erlaubst.','ok');else if(r.code==='vorschlag'||r.vorschlag)melde('Geschickt! Deine Änderungen liegen auf dem Stick. Sie gelten, sobald der Besitzer sie erlaubt hat. Wirf den Stick aus, bevor du ihn abziehst.','ok');if(r.antwort)melde('Der Besitzer hat geantwortet: '+r.antwort.ja+' erlaubt, '+r.antwort.nein+' abgelehnt. Deine Werkstatt hat jetzt den neuen Stand. Deine alte Fassung liegt im Ordner sicherung.'+(r.vorschlag?' Was du neu gemacht hast, liegt zum Erlauben auf dem Stick.':''),'ok');if(istBesitzer)schauNach();if(r.runter.length){bereit=false;const t=$('meldung').textContent;mod=LEER();await lade();melde(t,'ok')}}
+  else if(r.code==='konflikt'){melde('Hier und auf dem Stick wurde etwas geändert: '+r.konflikt.join(', ')+'. Was soll gelten? ','fehler');$('meldung').append(el('button',{textContent:'Dieser PC',onclick:()=>stick('pc')}),' ',el('button',{textContent:'Der Stick',onclick:()=>stick('stick')}),' Das andere kommt in den Ordner sicherung.')}
+  else melde({'kein-admin':'Der Besitzer hat diesen Computer als Admin ausgeschlossen. Es wurde nichts hochgeladen.','kein-stick':'Kein Stick mit dem Ordner RAID gefunden. Steck ihn ein und versuch es noch einmal.','nicht-unterschrieben':'Das Spiel wurde außerhalb geändert. Lade diese Seite neu und versuch es noch einmal.','viele-sticks':'Es stecken mehrere RAID-Sticks. Lass nur einen stecken.'}[r.code]||'Das hat nicht geklappt: '+(r.fehler||r.code),'fehler')
+ }catch(e){melde(e.message,'fehler')}finally{k.disabled=false}}
+$('stick').onclick=()=>stick();
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('[data-seite]');if(!b)return;document.querySelectorAll('nav [data-seite]').forEach(q=>{q.setAttribute('aria-pressed',q===b);$('s-'+q.dataset.seite).hidden=q!==b});b.dispatchEvent(new Event('seite'))};
+addEventListener('beforeunload',e=>{if(offen)e.preventDefault()});
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();speichern()}});
+lade().catch(e=>melde(e.message,'fehler'));
+</script>
+<script src="/level-seite.js"></script>
+<script src="/karten-seite.js"></script>
+<!-- Gibt es nur auf dem PC des Besitzers -->
+<script src="/besitzer-seite.js"></script>
+</body>
+</html>
