@@ -1,0 +1,246 @@
+# Gleicht die Werkstatt mit dem USB-Stick ab. Wird von werkstatt.ps1 und hochladen.ps1 benutzt.
+# Nur ASCII-Zeichen, damit jede PowerShell-Version das Skript richtig liest.
+
+. (Join-Path $PSScriptRoot 'pruefen.ps1')
+
+$RaidDateien = 'index.html', 'peerjs.min.js', 'mod.js', 'ANLEITUNG.txt'
+# Die Programme der Werkstatt. Nur genau diese laedt das Internet-Update nach.
+$RaidWerkzeuge = 'pruefen.ps1', 'stick.ps1', 'hochladen.ps1', 'werkstatt.ps1', 'werkstatt.html', 'level-seite.js', 'karten-seite.js'
+
+function Get-RaidHash([string]$Pfad) {
+    if (Test-Path -LiteralPath $Pfad) { return (Get-FileHash -LiteralPath $Pfad -Algorithm SHA256).Hash }
+    return ''
+}
+
+# Erst daneben schreiben und pruefen, dann ersetzen. So bleibt nie eine halbe Datei liegen.
+function Copy-RaidSicher([string]$Von, [string]$Nach) {
+    $neu = "$Nach.neu"
+    Copy-Item -LiteralPath $Von -Destination $neu -Force
+    if ((Get-RaidHash $Von) -ne (Get-RaidHash $neu)) { Remove-Item -LiteralPath $neu -Force; throw "Kopieren hat nicht geklappt: $Nach" }
+    Move-Item -LiteralPath $neu -Destination $Nach -Force
+}
+
+# Wer den geheimen Schluessel hat, ist der Besitzer. (Faelschen bringt nichts: Es zaehlt nur die Unterschrift.)
+function Test-RaidBesitzer([string]$Werk) { return (Test-Path -LiteralPath (Join-Path $Werk 'besitzer\schluessel.dat')) -and (Test-Path -LiteralPath (Join-Path $Werk 'werkzeug\besitzer.ps1')) }
+
+# Holt die neueste gueltige Sperrliste und bringt sie auf den Stick. Der erste gueltige Schluessel wird gemerkt,
+# spaeter zaehlt nur noch dieser. Eine geloeschte, alte oder gefaelschte Liste auf dem Stick wird so ersetzt.
+function Sync-RaidBesitzer([string]$Werk, [string]$Stick, [switch]$NurHolen) {
+    $hierPfad = Join-Path $Werk 'spiel\besitzer.js'; $dortPfad = Join-Path $Stick 'besitzer.js'; $merk = Join-Path $Werk 'werkzeug\besitzer-schluessel.txt'
+    $hier = Read-RaidBesitzer $hierPfad; $dort = Read-RaidBesitzer $dortPfad
+    $key = ''; if (Test-Path -LiteralPath $merk) { $key = [IO.File]::ReadAllText($merk).Trim() }
+    if (-not $key) { if ($hier) { $key = $hier.key } elseif ($dort) { $key = $dort.key }; if ($key) { [IO.File]::WriteAllText($merk, $key) } }
+    if ($hier -and $hier.key -ne $key) { $hier = $null }
+    if ($dort -and $dort.key -ne $key) { $dort = $null }
+    if ($dort -and (-not $hier -or $dort.nr -gt $hier.nr)) { Copy-RaidSicher $dortPfad $hierPfad; return 'runter' }
+    if (-not $NurHolen -and $hier -and (-not $dort -or $hier.nr -gt $dort.nr)) { Copy-RaidSicher $hierPfad $dortPfad; return 'hoch' }
+    return ''
+}
+
+# Hat der Besitzer diesen Computer ausgeschlossen?
+function Test-RaidAusgeschlossen([string]$Werk) {
+    if (Test-RaidBesitzer $Werk) { return $false }
+    $b = Read-RaidBesitzer (Join-Path $Werk 'spiel\besitzer.js'); $id = Get-RaidGeraet
+    return [bool]($b -and (@($b.liste.keinAdmin) -ccontains $id -or @($b.liste.bann) -ccontains $id))
+}
+
+# Merkt sich die Fassung vom letzten Abgleich. Nur so sieht der Besitzer spaeter, was ein Admin wirklich geaendert hat.
+function Save-RaidBasis([string]$Werk, [string]$Name, [string]$Pfad) {
+    if ($Name -ne 'mod.js' -and $Name -ne 'index.html') { return }
+    $o = Join-Path $Werk 'werkzeug\basis'; New-Item -ItemType Directory -Force -Path $o | Out-Null
+    Copy-Item -LiteralPath $Pfad -Destination (Join-Path $o $Name) -Force
+}
+# Legt einen Vorschlag an: RAID\vorschlaege\<Code>\ mit mod.js, basis-mod.js, index.html, basis-index.html und info.json.
+function Write-RaidVorschlag([string]$Werk, [string]$Ordner, [string]$Stick, [string]$Id, [string]$Pc, [string]$Woher, [string[]]$Dateien) {
+    $neu = "$Ordner.neu"; if (Test-Path -LiteralPath $neu) { Remove-Item -LiteralPath $neu -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $neu | Out-Null
+    foreach ($f in $Dateien) {
+        Copy-RaidSicher (Join-Path $Woher $f) (Join-Path $neu $f)
+        $b = Join-Path $Werk "werkzeug\basis\$f"; if (-not (Test-Path -LiteralPath $b)) { $b = Join-Path $Stick $f }
+        if (Test-Path -LiteralPath $b) { Copy-RaidSicher $b (Join-Path $neu "basis-$f") }
+    }
+    [IO.File]::WriteAllText((Join-Path $neu 'info.json'), (ConvertTo-Json -Compress @{ id = $Id; pc = $Pc; zeit = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') }), (New-Object Text.UTF8Encoding $false))
+    if (Test-Path -LiteralPath $Ordner) { Remove-Item -LiteralPath $Ordner -Recurse -Force }
+    Move-Item -LiteralPath $neu -Destination $Ordner
+}
+
+# Merkt sich, wie neu Spiel ('spiel') und Programme ('werkzeug') hier sind. Es wird nie aelter.
+function Get-RaidStand([string]$Werk, [string]$Was) {
+    $p = Join-Path $Werk "werkzeug\netz-$Was.txt"; $n = [long]0
+    if (Test-Path -LiteralPath $p) { [void][long]::TryParse([IO.File]::ReadAllText($p).Trim(), [ref]$n) }
+    return $n
+}
+function Set-RaidStand([string]$Werk, [string]$Was, [long]$Nr) {
+    if ($Nr -gt (Get-RaidStand $Werk $Was)) { [IO.File]::WriteAllText((Join-Path $Werk "werkzeug\netz-$Was.txt"), [string]$Nr) }
+}
+
+# Sucht im Internet nach Banns, neuen Programmen und einem neuen Spiel fuer die Werkstatt eines Admins.
+# Es zaehlt nur, was mit dem gemerkten Schluessel des Besitzers unterschrieben ist und zur Pruefsumme passt.
+# Eigene Aenderungen bleiben. Klappt etwas nicht, bleibt alles, wie es war. Der Besitzer laedt nur hoch, nie herunter.
+function Update-RaidWerkstatt([string]$Werk) {
+    $erg = @{ werkzeug = $false; spiel = $false; eigene = $false; was = 'aktuell' }
+    if (Test-RaidBesitzer $Werk) { $erg.was = 'besitzer'; return $erg }
+    $wz = Join-Path $Werk 'werkzeug'; $spiel = Join-Path $Werk 'spiel'; $tmp = Join-Path $wz 'netz'
+    try {
+        $b = Read-RaidBesitzer (Join-Path $spiel 'besitzer.js'); $merk = Join-Path $wz 'besitzer-schluessel.txt'
+        if (-not $b -or ((Test-Path -LiteralPath $merk) -and [IO.File]::ReadAllText($merk).Trim() -cne $b.key)) { $erg.was = 'kein Besitzer'; return $erg }
+        $adresse = [string]$b.liste.netz
+        if ($adresse -cnotmatch $RaidNetzMuster) { $erg.was = 'nicht verbunden'; return $erg }
+        if (-not [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable()) { $erg.was = 'ohne Internet'; return $erg }
+        $n = Read-RaidNetz ([Text.Encoding]::UTF8.GetString((Get-RaidNetz "${adresse}raid.json?$([DateTime]::UtcNow.Ticks)" 5000 1MB))) $b.key
+        if (-not $n) { throw 'Die Antwort ist nicht vom Besitzer unterschrieben.' }
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $hole = { param($Name, $Hash)
+            $p = Join-Path $tmp $Name; [IO.File]::WriteAllBytes($p, (Get-RaidNetz "${adresse}dateien/$Hash" 10000 60MB))
+            if ((Get-RaidHash $p) -ne $Hash) { throw "$Name ist falsch angekommen." }
+        }
+        # 1. Sperren und Banns
+        if ($n.liste -and $n.liste.nr -gt $b.nr) { & $hole 'besitzer.js' ([string]$n.dateien.'besitzer.js'); [void](Sync-RaidBesitzer $Werk $tmp -NurHolen) }
+        if (Test-RaidAusgeschlossen $Werk) { $erg.was = 'ausgeschlossen'; return $erg }
+        # 2. Programme: erst alle laden und pruefen, dann ersetzen. Die alten kommen nach sicherung.
+        if ($n.werkzeug -and $n.nr -gt (Get-RaidStand $Werk 'werkzeug')) {
+            $neu = @($RaidWerkzeuge | Where-Object { $h = [string]$n.werkzeug.$_; $h -and (Get-RaidHash (Join-Path $wz $_)) -ne $h })
+            foreach ($f in $neu) {
+                & $hole $f ([string]$n.werkzeug.$f)
+                if ($f -like '*.ps1') { $fehler = $null; [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $tmp $f), [ref]$null, [ref]$fehler); if ($fehler.Count) { throw "$f ist kaputt." } }
+            }
+            if ($neu.Count) {
+                $sich = Join-Path $Werk ('sicherung\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '-werkzeug'); New-Item -ItemType Directory -Force -Path $sich | Out-Null
+                foreach ($f in $neu) { if (Test-Path -LiteralPath (Join-Path $wz $f)) { Copy-Item -LiteralPath (Join-Path $wz $f) -Destination $sich } }
+                foreach ($f in $neu) { Copy-RaidSicher (Join-Path $tmp $f) (Join-Path $wz $f) }
+                $erg.werkzeug = $true
+            }
+            Set-RaidStand $Werk 'werkzeug' $n.nr
+        }
+        # 3. Spiel: genau wie beim Stick, nur dass die Dateien aus dem Internet kommen.
+        if ($n.nr -gt (Get-RaidStand $Werk 'spiel')) {
+            $neu = @($RaidDateien | Where-Object { $h = [string]$n.dateien.$_; $h -and (Get-RaidHash (Join-Path $spiel $_)) -ne $h })
+            foreach ($f in $neu) { & $hole $f ([string]$n.dateien.$f); [IO.File]::WriteAllText((Join-Path $tmp "$f.sha256"), [string]$n.dateien.$f) }
+            if ($neu.Count) {
+                $e = Sync-RaidStick $Werk $tmp '' -NurHolen; if (-not $e.ok) { throw "$($e.code) $($e.fehler)" }
+                $erg.spiel = $e.runter.Count -gt 0
+                $erg.eigene = @($neu | Where-Object { $e.runter -notcontains $_ -and $_ -ne 'ANLEITUNG.txt' }).Count -gt 0
+            }
+            Set-RaidStand $Werk 'spiel' $n.nr
+        }
+        if ($erg.werkzeug -or $erg.spiel) { $erg.was = 'neu' }
+    } catch { $erg.was = "Fehler: $($_.Exception.Message)" }
+    finally { if (Test-Path -LiteralPath $tmp) { try { Remove-Item -LiteralPath $tmp -Recurse -Force } catch {} } }
+    return $erg
+}
+
+# Vergleicht jede Datei mit dem Stand beim letzten Abgleich:
+#   nur hier geaendert -> auf den Stick, nur auf dem Stick geaendert -> hierher, beides -> Konflikt (es passiert nichts).
+# -Bei 'pc' oder 'stick' sagt, wer bei einem Konflikt gewinnt. Was ersetzt wird, kommt vorher nach sicherung\.
+# Gibt es einen Besitzer, der Aenderungen erlaubt (Teil frei in besitzer.js), dann gilt fuer mod.js und index.html:
+#   Admin: Eigenes kommt als Vorschlag nach RAID\vorschlaege, nie direkt ins Spiel. Vom Stick kommt nur Erlaubtes.
+#   Besitzer: Was jemand direkt auf dem Stick geaendert hat, wird ein Vorschlag und nie von allein uebernommen.
+# -NurHolen laedt nur Neues vom Stick hierher. Der Stick und eigene Aenderungen bleiben, wie sie sind.
+function Sync-RaidStick([string]$Werk, [string]$Stick, [string]$Bei, [switch]$NurHolen) {
+    $erg = @{ ok = $false; code = ''; stick = ''; hoch = @(); runter = @(); konflikt = @(); fehler = ''; vorschlag = $false; antwort = $null }
+    try {
+        if (-not $Stick) {
+            $alle = @(Find-RaidStick)
+            if ($alle.Count -eq 0) { $erg.code = 'kein-stick'; return $erg }
+            if ($alle.Count -gt 1) { $erg.code = 'viele-sticks'; return $erg }
+            $Stick = $alle[0]
+        }
+        $erg.stick = $Stick
+        $spiel = Join-Path $Werk 'spiel'
+        New-Item -ItemType Directory -Force -Path $spiel | Out-Null
+        $sperren = Sync-RaidBesitzer $Werk $Stick -NurHolen:$NurHolen
+        if (Test-RaidAusgeschlossen $Werk) { if (-not $NurHolen) { Write-RaidLog $Stick 'abgelehnt' }; $erg.code = 'kein-admin'; return $erg }
+        if ($sperren -eq 'hoch') { $erg.hoch += 'besitzer.js' } elseif ($sperren -eq 'runter') { $erg.runter += 'besitzer.js' }
+        $standDatei = Join-Path $Werk 'werkzeug\letzter-stand.txt'
+        $basis = @{}
+        if (Test-Path -LiteralPath $standDatei) {
+            foreach ($z in [IO.File]::ReadAllLines($standDatei)) { $t = $z -split '  ', 2; if ($t.Count -eq 2) { $basis[$t[1]] = $t[0] } }
+        }
+        $bes = Read-RaidBesitzer (Join-Path $spiel 'besitzer.js'); $streng = [bool]($bes -and $bes.frei); $ich = Test-RaidBesitzer $Werk
+        $vorschlag = @(); $fremd = @()
+        $plan = @()
+        foreach ($f in $RaidDateien) {
+            $hier = Get-RaidHash (Join-Path $spiel $f)
+            $dort = Get-RaidHash (Join-Path $Stick $f)
+            $sha = Join-Path $Stick "$f.sha256"
+            $heil = $f -eq 'ANLEITUNG.txt' -or ((Test-Path -LiteralPath $sha) -and [IO.File]::ReadAllText($sha).Trim() -eq $dort)
+            if (-not $hier -and -not $dort) { continue }
+            if ($streng) {
+                $geprueft = $f -eq 'mod.js' -or $f -eq 'index.html'
+                $hierOk = $hier -and (Test-RaidFrei $bes $f (Join-Path $spiel $f)); $dortOk = $dort -and $heil -and (Test-RaidFrei $bes $f (Join-Path $Stick $f))
+                $weg = ''
+                if ($ich -and $geprueft) {
+                    if ($hier -and -not $hierOk -and -not $NurHolen) { $erg.code = 'nicht-unterschrieben'; return $erg }
+                    if ($hier -eq $dort) { $weg = if ($heil) { 'gleich' } else { 'hoch' } }
+                    elseif (-not $hier) { $weg = 'runter' }
+                    else { if ($dort -and -not $dortOk) { $fremd += $f }; $weg = 'hoch' }
+                } elseif (-not $ich -and $geprueft) {
+                    $antwort = $bes.frei.antworten | Where-Object { $_.id -ceq (Get-RaidGeraet) -and $_.$(if ($f -eq 'mod.js') { 'mod' } else { 'index' }) -eq $hier -and $hier } | Select-Object -Last 1
+                    if ($hier -eq $dort) { $weg = if ($heil) { 'gleich' } else { 'egal' } }
+                    elseif (-not $hier -or $hier -eq $basis[$f] -or $antwort) {
+                        $weg = if ($dortOk) { 'runter' } elseif ($hier) { 'egal' } else { throw "Auf dem Stick liegt eine Fassung, die der Besitzer noch nicht erlaubt hat: $f" }
+                        if ($weg -eq 'runter' -and $antwort) { $erg.antwort = @{ ja = [int]$antwort.ja; nein = [int]$antwort.nein } }
+                    }
+                    elseif ($dort -eq $basis[$f] -or -not $basis[$f] -or -not $dortOk -or $Bei -eq 'pc') { $weg = 'vorschlag'; $vorschlag += $f }
+                    elseif ($Bei -eq 'stick') { $weg = 'runter' }
+                    else { $weg = 'konflikt' }
+                } elseif (-not $ich) { $weg = if ($hier -eq $dort) { 'gleich' } elseif ($heil -and $dort) { 'runter' } else { 'egal' } }
+                if ($weg) { $plan += @{ f = $f; weg = $weg }; continue }
+            }
+            if (-not $hier) { if (-not $heil) { throw "Beschaedigt auf dem Stick: $f" }; $weg = 'runter' }
+            elseif ($hier -eq $dort -and $heil) { $weg = 'gleich' }
+            elseif (-not $dort -or $hier -eq $dort -or $dort -eq $basis[$f]) { $weg = 'hoch' }
+            elseif ($hier -eq $basis[$f] -and $heil) { $weg = 'runter' }
+            else {
+                $weg = 'konflikt'
+                if ($Bei -eq 'pc') { $weg = 'hoch' } elseif ($Bei -eq 'stick' -and $heil) { $weg = 'runter' }
+            }
+            $plan += @{ f = $f; weg = $weg }
+        }
+        if ($NurHolen) { $plan = @($plan | Where-Object { $_.weg -eq 'runter' }) }
+        # Besitzer: Fremdes vom Stick zuerst als Vorschlag sichern, bevor es ersetzt wird.
+        if ($fremd.Count) {
+            $ablage = Join-Path $Werk 'besitzer\vorschlaege'; New-Item -ItemType Directory -Force -Path $ablage | Out-Null
+            Write-RaidVorschlag $Werk (Join-Path $ablage 'STICK') $spiel 'STICK' 'Direkt auf dem Stick' $Stick $fremd; $erg.vorschlag = $true
+        }
+        $erg.konflikt = @($plan | Where-Object { $_.weg -eq 'konflikt' } | ForEach-Object { $_.f })
+        if ($erg.konflikt.Count) { $erg.code = 'konflikt'; return $erg }
+
+        $sich = Join-Path $Werk ('sicherung\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
+        foreach ($p in $plan) {
+            if ($p.weg -eq 'vorschlag' -or $p.weg -eq 'egal') { continue }
+            $f = $p.f; $hierPfad = Join-Path $spiel $f; $dortPfad = Join-Path $Stick $f
+            if ($p.weg -eq 'hoch') {
+                if ((Test-Path -LiteralPath $dortPfad) -and (Get-RaidHash $dortPfad) -ne (Get-RaidHash $hierPfad)) {
+                    New-Item -ItemType Directory -Force -Path "$sich-stick" | Out-Null
+                    Copy-Item -LiteralPath $dortPfad -Destination "$sich-stick"
+                }
+                Copy-RaidSicher $hierPfad $dortPfad
+                $erg.hoch += $f
+            } elseif ($p.weg -eq 'runter') {
+                if (Test-Path -LiteralPath $hierPfad) {
+                    New-Item -ItemType Directory -Force -Path "$sich-pc" | Out-Null
+                    Copy-Item -LiteralPath $hierPfad -Destination "$sich-pc"
+                }
+                Copy-RaidSicher $dortPfad $hierPfad
+                $erg.runter += $f
+            }
+            # Ohne passende Pruefsumme lehnt der Installer das Spiel ab.
+            if ($p.weg -eq 'hoch' -and $f -ne 'ANLEITUNG.txt') { [IO.File]::WriteAllText("$dortPfad.sha256", (Get-RaidHash $dortPfad)) }
+            $basis[$f] = Get-RaidHash $hierPfad; Save-RaidBasis $Werk $f $hierPfad
+            [IO.File]::WriteAllLines($standDatei, @($basis.Keys | Sort-Object | ForEach-Object { $basis[$_] + '  ' + $_ }))
+        }
+        if ($erg.hoch.Count) { Write-RaidLog $Stick 'hoch' $erg.hoch $(if ($erg.hoch -contains 'mod.js') { Join-Path $spiel 'mod.js' }) }
+        if ($vorschlag.Count -and -not $NurHolen) {
+            $alle = Join-Path (Split-Path $Stick -Parent) 'vorschlaege'; New-Item -ItemType Directory -Force -Path $alle | Out-Null
+            Write-RaidVorschlag $Werk (Join-Path $alle (Get-RaidGeraet)) $Stick (Get-RaidGeraet) ([string]$env:COMPUTERNAME) $spiel $vorschlag
+            Write-RaidLog $Stick 'vorschlag' $vorschlag $(if ($vorschlag -contains 'mod.js') { Join-Path $spiel 'mod.js' }); $erg.vorschlag = $true
+        }
+        # Ein aelterer Stand aus dem Internet darf das Spiel vom Stick spaeter nicht ersetzen.
+        if ($bes -and ($erg.runter -contains 'index.html' -or $erg.runter -contains 'mod.js')) { Set-RaidStand $Werk 'spiel' $bes.nr }
+        $erg.ok = $true
+        $erg.code = if ($erg.hoch.Count + $erg.runter.Count) { 'fertig' } elseif ($vorschlag.Count -and -not $NurHolen) { 'vorschlag' } else { 'schon-aktuell' }
+    } catch { $erg.code = 'fehler'; $erg.fehler = $_.Exception.Message }
+    return $erg
+}
